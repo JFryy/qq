@@ -13,7 +13,7 @@ import (
 // streamingQueryValues supplies the $ARGS binding declared by mustCompile.
 func streamingQueryValues(t *testing.T) []any {
 	t.Helper()
-	env, err := newQueryEnv(nil, nil)
+	env, err := newQueryEnv(nil)
 	if err != nil {
 		t.Fatalf("newQueryEnv: %v", err)
 	}

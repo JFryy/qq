@@ -30,11 +30,18 @@ func TestNormalizeArgs(t *testing.T) {
 }
 
 func TestQueryEnvVariables(t *testing.T) {
-	env, err := newQueryEnv([]string{"env=prod", "env=dev", "s=1"}, []string{"n=3", "o={\"a\":[1]}"})
+	env, err := newQueryEnv([]namedArg{
+		{name: "env", value: "prod"},
+		{name: "env", value: "3", json: true},
+		{name: "s", value: "1"},
+		{name: "n", value: "3", json: true},
+		{name: "o", value: `{"a":[1]}`, json: true},
+		{name: "ARGS", value: "x"},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	code, err := env.compile(`[$env, $s, $n, $o, $ARGS.named.env]`)
+	code, err := env.compile(`[$env, $s, $n, $o, $ARGS.named.env, $ARGS.named.ARGS, $ARGS.positional]`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +49,9 @@ func TestQueryEnvVariables(t *testing.T) {
 	if err := executeQuery(code, nil, env.values, func(v any) error { got = v; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	want := []any{"dev", "1", 3, map[string]any{"a": []any{1}}, "dev"}
+	// The first definition of a name wins and $ARGS stays the built-in object,
+	// as in jq.
+	want := []any{"prod", "1", 3, map[string]any{"a": []any{1}}, "prod", "x", []any{}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %#v, want %#v", got, want)
 	}
@@ -50,23 +59,27 @@ func TestQueryEnvVariables(t *testing.T) {
 
 func TestQueryEnvErrors(t *testing.T) {
 	for _, tt := range []struct {
-		args, jsonArgs []string
-		want           string
+		arg  namedArg
+		want string
 	}{
-		{[]string{"1x=a"}, nil, "--arg expects a variable name"},
-		{[]string{"novalue"}, nil, "--arg expects a variable name"},
-		{nil, []string{"x={"}, "--argjson x: invalid JSON value"},
+		{namedArg{name: "1x", value: "a"}, `--arg: invalid variable name "1x"`},
+		{namedArg{name: "x", value: "{", json: true}, "--argjson x: invalid JSON value"},
 	} {
-		_, err := newQueryEnv(tt.args, tt.jsonArgs)
+		_, err := newQueryEnv([]namedArg{tt.arg})
 		if err == nil || !strings.Contains(err.Error(), tt.want) {
-			t.Errorf("newQueryEnv(%q, %q) error = %v, want %q", tt.args, tt.jsonArgs, err, tt.want)
+			t.Errorf("newQueryEnv(%+v) error = %v, want %q", tt.arg, err, tt.want)
 		}
+	}
+
+	var list []namedArg
+	if err := (namedArgsValue{list: &list}).Set("novalue"); err == nil {
+		t.Error("expected an error for a flag value without a name")
 	}
 }
 
 func TestEnvInExpressions(t *testing.T) {
 	t.Setenv("QQ_TEST_VAR", "hello")
-	env, _ := newQueryEnv(nil, nil)
+	env, _ := newQueryEnv(nil)
 	code, err := env.compile(`[env.QQ_TEST_VAR, $ENV.QQ_TEST_VAR]`)
 	if err != nil {
 		t.Fatal(err)
@@ -145,22 +158,21 @@ func TestDecodeInputsMultipleFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inputs, err := decodeInputs(sources, options{})
-	if err != nil {
-		t.Fatal(err)
+	if sources[0].format != codec.YAML || sources[1].format != codec.TOML || sources[1].name() != tomlFile {
+		t.Fatalf("unexpected sources: %#v", sources)
 	}
-	if len(inputs) != 2 || inputs[0].name != yamlFile || inputs[1].name != tomlFile {
-		t.Fatalf("unexpected inputs: %#v", inputs)
+	if v, err := decodeSource(sources[1], false); err != nil || !reflect.DeepEqual(v, map[string]any{"b": 2}) {
+		t.Fatalf("decodeSource = %#v, %v", v, err)
 	}
 
-	inputs, err = decodeInputs(sources, options{slurp: true})
+	slurped, err := slurpSources(sources, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	env, _ := newQueryEnv(nil, nil)
+	env, _ := newQueryEnv(nil)
 	code, _ := env.compile(`.[0] * .[1]`)
 	var got any
-	if err := executeQuery(code, inputs[0].value, env.values, func(v any) error { got = v; return nil }); err != nil {
+	if err := executeQuery(code, slurped, env.values, func(v any) error { got = v; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if want := map[string]any{"a": 1, "b": 2}; !reflect.DeepEqual(got, want) {
@@ -172,7 +184,7 @@ func TestDecodeInputsNamesFailingFile(t *testing.T) {
 	bad := filepath.Join(t.TempDir(), "bad.yaml")
 	os.WriteFile(bad, []byte("x: [\n"), 0o644)
 	sources, _ := inputSources([]string{bad}, options{inputType: "json"})
-	_, err := decodeInputs(sources, options{})
+	_, err := decodeSource(sources[0], false)
 	if err == nil || !strings.HasPrefix(err.Error(), bad+":") {
 		t.Errorf("error %v should start with the file name", err)
 	}
@@ -192,10 +204,15 @@ func TestPrinterYAMLDocuments(t *testing.T) {
 
 	buf.Reset()
 	p = &printer{w: &buf, format: codec.YAML, raw: true, monochrome: true, indent: -1}
-	p.print("x")
-	p.print("y")
-	if want := "x\ny\n"; buf.String() != want {
-		t.Errorf("raw strings: got %q, want %q", buf.String(), want)
+	for _, v := range []any{"x\n", "y", map[string]any{"a": 1}, "z"} {
+		if err := p.print(v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Raw strings keep their own trailing newline and are not separated from
+	// each other; documents are separated from anything next to them.
+	if want := "x\n\ny\n---\na: 1\n---\nz\n"; buf.String() != want {
+		t.Errorf("raw mixed: got %q, want %q", buf.String(), want)
 	}
 }
 
@@ -233,7 +250,7 @@ func TestEditInPlace(t *testing.T) {
 	}
 
 	edit := func(expr string, opts options, files ...string) error {
-		env, _ := newQueryEnv(nil, nil)
+		env, _ := newQueryEnv(nil)
 		code, err := env.compile(expr)
 		if err != nil {
 			t.Fatal(err)
@@ -287,6 +304,21 @@ func TestEditInPlace(t *testing.T) {
 		afterJSON, _ := os.ReadFile(jsonFile)
 		if !bytes.Equal(beforeYAML, afterYAML) || !bytes.Equal(beforeJSON, afterJSON) {
 			t.Errorf("%s: files changed after an error", tt.expr)
+		}
+	}
+
+	if err := edit(`.`, options{}, yamlFile, link); err == nil || !strings.Contains(err.Error(), "are the same file") {
+		t.Errorf("same file twice: error = %v", err)
+	}
+
+	for name, content := range map[string]string{"notes.txt": "a\nb\n", "settings.ini": "top=1\n[s]\nk=v\n", "data.csv": "id\n007\n"} {
+		path := filepath.Join(dir, name)
+		os.WriteFile(path, []byte(content), 0o644)
+		if err := edit(`.`, options{}, path); err == nil || !strings.Contains(err.Error(), "--in-place does not support") {
+			t.Errorf("%s: error = %v", name, err)
+		}
+		if got, _ := os.ReadFile(path); string(got) != content {
+			t.Errorf("%s changed: %q", name, got)
 		}
 	}
 

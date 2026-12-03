@@ -49,6 +49,33 @@ func splitArgs(args []string, opts options) (string, []string, error) {
 	}
 }
 
+// namedArg is one --arg or --argjson definition.
+type namedArg struct {
+	name  string
+	value string
+	json  bool
+}
+
+// namedArgsValue is a flag value that appends to a list shared by --arg and
+// --argjson, so definitions keep their command-line order.
+type namedArgsValue struct {
+	list *[]namedArg
+	json bool
+}
+
+func (v namedArgsValue) String() string { return "" }
+
+func (v namedArgsValue) Type() string { return "name value" }
+
+func (v namedArgsValue) Set(s string) error {
+	name, value, ok := strings.Cut(s, "=")
+	if !ok {
+		return fmt.Errorf("expected a variable name and a value")
+	}
+	*v.list = append(*v.list, namedArg{name: name, value: value, json: v.json})
+	return nil
+}
+
 var variableName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 // queryEnv holds the variables and input file name available to queries.
@@ -59,46 +86,37 @@ type queryEnv struct {
 	filename any
 }
 
-func newQueryEnv(args, jsonArgs []string) (*queryEnv, error) {
+// newQueryEnv binds each named argument to a variable and to $ARGS.named.
+// Like jq, the first definition of a name wins and $ARGS stays the built-in
+// object.
+func newQueryEnv(args []namedArg) (*queryEnv, error) {
 	named := map[string]any{}
-	var order []string
-	add := func(flag, spec string, parse func(string) (any, error)) error {
-		name, value, ok := strings.Cut(spec, "=")
-		if !ok || !variableName.MatchString(name) {
-			return fmt.Errorf("%s expects a variable name and a value: %s name value", flag, flag)
-		}
-		v, err := parse(value)
-		if err != nil {
-			return fmt.Errorf("%s %s: invalid JSON value: %v", flag, name, err)
-		}
-		if _, seen := named[name]; !seen {
-			order = append(order, name)
-		}
-		named[name] = v
-		return nil
-	}
-	for _, spec := range args {
-		if err := add("--arg", spec, func(s string) (any, error) { return s, nil }); err != nil {
-			return nil, err
-		}
-	}
-	for _, spec := range jsonArgs {
-		if err := add("--argjson", spec, func(s string) (any, error) {
-			var v any
-			err := qqjson.Unmarshal([]byte(s), &v)
-			return v, err
-		}); err != nil {
-			return nil, err
-		}
-	}
-
 	env := &queryEnv{
 		names:  []string{"$ARGS"},
 		values: []any{map[string]any{"positional": []any{}, "named": named}},
 	}
-	for _, name := range order {
-		env.names = append(env.names, "$"+name)
-		env.values = append(env.values, named[name])
+	for _, a := range args {
+		flag := "--arg"
+		if a.json {
+			flag = "--argjson"
+		}
+		if !variableName.MatchString(a.name) {
+			return nil, fmt.Errorf("%s: invalid variable name %q", flag, a.name)
+		}
+		var v any = a.value
+		if a.json {
+			if err := qqjson.Unmarshal([]byte(a.value), &v); err != nil {
+				return nil, fmt.Errorf("%s %s: invalid JSON value: %v", flag, a.name, err)
+			}
+		}
+		if _, seen := named[a.name]; seen {
+			continue
+		}
+		named[a.name] = v
+		if a.name != "ARGS" {
+			env.names = append(env.names, "$"+a.name)
+			env.values = append(env.values, v)
+		}
 	}
 	return env, nil
 }

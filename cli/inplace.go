@@ -7,19 +7,57 @@ import (
 	"path/filepath"
 
 	"github.com/JFryy/qq/codec"
+	"github.com/JFryy/qq/codec/keyorder"
 	"github.com/itchyny/gojq"
 )
+
+// inPlaceFormats are the formats whose encoder writes the same format back
+// without changing decoded values. Others are read-only, lose data when
+// decoded (INI keys outside sections, CSV and TSV type coercion) or can change
+// meaning when re-encoded (HCL lists of objects become blocks).
+var inPlaceFormats = map[codec.EncodingType]bool{
+	codec.JSON:       true,
+	codec.JSONC:      true,
+	codec.JSONL:      true,
+	codec.YAML:       true,
+	codec.TOML:       true,
+	codec.XML:        true,
+	codec.ENV:        true,
+	codec.PROPERTIES: true,
+	codec.GRON:       true,
+}
 
 // editInPlace runs code on each source and replaces the file with the single
 // result, encoded in the file's own format. Every file is processed before any
 // is written, so a failing query leaves all files unchanged.
 func editInPlace(code *gojq.Code, env *queryEnv, sources []source, opts options, indent int) error {
 	type edit struct {
-		path string
-		data []byte
+		target string
+		mode   os.FileMode
+		data   []byte
 	}
 	var edits []edit
+	seen := map[string]string{}
 	for _, s := range sources {
+		if !inPlaceFormats[s.format] {
+			return fmt.Errorf("%s: --in-place does not support %s files", s.path, s.format)
+		}
+		target, err := filepath.EvalSymlinks(s.path)
+		if err != nil {
+			return err
+		}
+		info, err := os.Stat(target)
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("%s: --in-place needs a regular file", s.path)
+		}
+		if prev, ok := seen[target]; ok {
+			return fmt.Errorf("%s and %s are the same file", prev, s.path)
+		}
+		seen[target] = s.path
+
 		if opts.outputSet {
 			out, err := codec.GetEncodingType(opts.outputType)
 			if err != nil {
@@ -29,12 +67,17 @@ func editInPlace(code *gojq.Code, env *queryEnv, sources []source, opts options,
 				return fmt.Errorf("%s: --in-place writes files in their own format (%s), not %s", s.path, s.format, out)
 			}
 		}
-		input, err := os.ReadFile(s.path)
+		input, err := os.ReadFile(target)
 		if err != nil {
 			return err
 		}
+		if opts.preserveKeyOrder {
+			keyorder.Enable()
+		}
 		var data any
-		if err := codec.Unmarshal(input, s.format, &data); err != nil {
+		err = codec.Unmarshal(input, s.format, &data)
+		keyorder.StopRecording()
+		if err != nil {
 			return fmt.Errorf("%s: %v", s.path, err)
 		}
 
@@ -57,29 +100,21 @@ func editInPlace(code *gojq.Code, env *queryEnv, sources []source, opts options,
 		if !codec.IsBinaryFormat(s.format) && !bytes.HasSuffix(b, []byte("\n")) {
 			b = append(b, '\n')
 		}
-		edits = append(edits, edit{s.path, b})
+		edits = append(edits, edit{target, info.Mode().Perm(), b})
 	}
 
 	for _, e := range edits {
-		if err := writeFileAtomic(e.path, e.data); err != nil {
+		if err := writeFileAtomic(e.target, e.mode, e.data); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// writeFileAtomic replaces the file at path (following symlinks) with data,
-// keeping its permissions. It writes a temporary file in the same directory
-// and renames it over the original.
-func writeFileAtomic(path string, data []byte) (err error) {
-	target, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		return err
-	}
-	info, err := os.Stat(target)
-	if err != nil {
-		return err
-	}
+// writeFileAtomic replaces the regular file target with data and sets mode on
+// it. It writes a temporary file in the same directory and renames it over
+// the original.
+func writeFileAtomic(target string, mode os.FileMode, data []byte) (err error) {
 	tmp, err := os.CreateTemp(filepath.Dir(target), "."+filepath.Base(target)+".qq-*")
 	if err != nil {
 		return err
@@ -93,7 +128,7 @@ func writeFileAtomic(path string, data []byte) (err error) {
 		tmp.Close()
 		return err
 	}
-	if err = tmp.Chmod(info.Mode().Perm()); err != nil {
+	if err = tmp.Chmod(mode); err != nil {
 		tmp.Close()
 		return err
 	}

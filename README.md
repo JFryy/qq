@@ -85,9 +85,9 @@ echo '{"active":true}' | qq -e '.active' && echo "is active"
 qq -s '.[0] * .[1]' base.yaml prod.toml -o yaml
 qq '{file: input_filename, name}' a.json b.yaml
 
-# edit files in place, each written back in its own format. The query must
-# produce one result per file. Comments and formatting are not preserved;
-# add -k to keep key order.
+# edit files in place, each written back in its own format (json, jsonc, jsonl,
+# yaml, toml, xml, env, properties, gron). The query must produce one result per
+# file. Comments and formatting are not preserved; add -k to keep key order.
 qq -w '.spec.replicas = 3' deploy.yaml
 qq --in-place '.version = "1.2.0"' package.json config.toml
 

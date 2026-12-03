@@ -22,6 +22,9 @@ type printer struct {
 	indent     int // JSON indentation; negative keeps the codec default
 	count      int
 	last       any
+	// lastDoc reports whether the previous result was written as a document
+	// rather than as a raw scalar.
+	lastDoc bool
 }
 
 func (p *printer) print(v any) error {
@@ -29,14 +32,18 @@ func (p *printer) print(v any) error {
 	if err != nil {
 		return fmt.Errorf("Error formatting result: %v", err)
 	}
+	doc := !(p.raw && isScalar(v))
+	first := p.count == 0
+	lastDoc := p.lastDoc
 	p.count++
 	p.last = v
+	p.lastDoc = doc
 
 	if codec.IsBinaryFormat(p.format) {
 		_, err = p.w.Write(b)
 		return err
 	}
-	if p.format == codec.YAML && p.count > 1 && !(p.raw && isScalar(v)) {
+	if p.format == codec.YAML && !first && (doc || lastDoc) {
 		if _, err := io.WriteString(p.w, "---\n"); err != nil {
 			return err
 		}
@@ -45,7 +52,11 @@ func (p *printer) print(v any) error {
 	if err != nil {
 		return fmt.Errorf("Error formatting result: %v", err)
 	}
-	_, err = fmt.Fprintln(p.w, strings.TrimSuffix(s, "\n"))
+	// Encoders may end documents with a newline; raw strings are kept as is.
+	if doc {
+		s = strings.TrimSuffix(s, "\n")
+	}
+	_, err = fmt.Fprintln(p.w, s)
 	return err
 }
 

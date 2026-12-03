@@ -11,7 +11,7 @@ import (
 // mustCompile compiles expression with no variables.
 func mustCompile(t *testing.T, expression string) *gojq.Code {
 	t.Helper()
-	env, err := newQueryEnv(nil, nil)
+	env, err := newQueryEnv(nil)
 	if err != nil {
 		t.Fatalf("newQueryEnv: %v", err)
 	}
@@ -26,7 +26,7 @@ func mustCompile(t *testing.T, expression string) *gojq.Code {
 // CLI does, and returns the exit code the CLI would use.
 func runToStdout(t *testing.T, expression string, data any, format codec.EncodingType, raw, exitStatus bool) int {
 	t.Helper()
-	env, err := newQueryEnv(nil, nil)
+	env, err := newQueryEnv(nil)
 	if err != nil {
 		t.Fatalf("newQueryEnv: %v", err)
 	}

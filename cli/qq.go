@@ -34,8 +34,7 @@ type options struct {
 	indent           int
 	indentSet        bool
 	compact          bool
-	args             []string
-	jsonArgs         []string
+	args             []namedArg
 	inPlace          bool
 	completion       string
 }
@@ -99,8 +98,8 @@ func CreateRootCmd() *cobra.Command {
 	cmd.Flags().StringVarP(&opts.fromFile, "from-file", "f", "", "read the expression from a file; all positional arguments are then input files")
 	cmd.Flags().IntVar(&opts.indent, "indent", 2, "spaces to indent JSON and YAML output with (0-7; 0 gives compact JSON; YAML uses at least 2)")
 	cmd.Flags().BoolVarP(&opts.compact, "compact-output", "c", false, "write each JSON result on a single line")
-	cmd.Flags().StringArrayVar(&opts.args, "arg", nil, "set $name to a string: --arg name value (repeatable)")
-	cmd.Flags().StringArrayVar(&opts.jsonArgs, "argjson", nil, "set $name to a JSON value: --argjson name value (repeatable)")
+	cmd.Flags().Var(namedArgsValue{list: &opts.args}, "arg", "set $name to a string (repeatable)")
+	cmd.Flags().Var(namedArgsValue{list: &opts.args, json: true}, "argjson", "set $name to a JSON value (repeatable)")
 	cmd.Flags().BoolVarP(&opts.inPlace, "in-place", "w", false, "update the input files in place, each in its own format; the query must produce one result per file (comments and formatting are not preserved; add -k to keep key order)")
 	cmd.Flags().StringVar(&opts.completion, "completion", "", "print a shell completion script (bash, zsh, fish, powershell)")
 	registerCompletions(cmd)
@@ -127,6 +126,8 @@ func validateOptions(o options) error {
 		{"in-place", "interactive", o.inPlace && o.interactive},
 		{"in-place", "slurp", o.inPlace && o.slurp},
 		{"in-place", "raw-output", o.inPlace && o.rawOutput},
+		{"in-place", "exit-status", o.inPlace && o.exitStatus},
+		{"interactive", "from-file", o.interactive && o.fromFile != ""},
 	}
 	for _, c := range conflicts {
 		if c.set {
@@ -199,47 +200,45 @@ func inputSources(files []string, opts options) ([]source, error) {
 	return sources, nil
 }
 
-// input is a decoded input value and the file it came from.
-type input struct {
-	name  any
-	value any
+// decodeSource reads and decodes s. With preserveKeyOrder, key order is
+// recorded only while s is decoded; output encoders then read it.
+func decodeSource(s source, preserveKeyOrder bool) (any, error) {
+	b, err := s.read()
+	if err != nil {
+		return nil, err
+	}
+	if preserveKeyOrder {
+		keyorder.Enable()
+	}
+	defer keyorder.StopRecording()
+	var data any
+	if err := codec.Unmarshal(b, s.format, &data); err != nil {
+		return nil, s.wrap(err)
+	}
+	return data, nil
 }
 
-func decodeInputs(sources []source, opts options) ([]input, error) {
-	if opts.nullInput {
-		return []input{{}}, nil
+// slurpSources combines the values of all sources into one array.
+func slurpSources(sources []source, preserveKeyOrder bool) ([]any, error) {
+	if preserveKeyOrder {
+		keyorder.Enable()
 	}
-	var inputs []input
+	defer keyorder.StopRecording()
 	slurped := []any{}
 	for _, s := range sources {
 		b, err := s.read()
 		if err != nil {
 			return nil, err
 		}
-		if opts.slurp {
-			values, err := slurpInputs(b, s.format)
-			if err != nil {
-				return nil, s.wrap(err)
-			}
-			if arr, ok := values.([]any); ok {
-				slurped = append(slurped, arr...)
-			}
-			continue
-		}
-		var data any
-		if err := codec.Unmarshal(b, s.format, &data); err != nil {
+		values, err := slurpInputs(b, s.format)
+		if err != nil {
 			return nil, s.wrap(err)
 		}
-		inputs = append(inputs, input{name: s.name(), value: data})
-	}
-	if opts.slurp {
-		var name any
-		if len(sources) == 1 {
-			name = sources[0].name()
+		if arr, ok := values.([]any); ok {
+			slurped = append(slurped, arr...)
 		}
-		return []input{{name: name, value: slurped}}, nil
 	}
-	return inputs, nil
+	return slurped, nil
 }
 
 func run(args []string, opts options) int {
@@ -275,7 +274,7 @@ func run(args []string, opts options) int {
 		fmt.Println(err)
 		return 1
 	}
-	env, err := newQueryEnv(opts.args, opts.jsonArgs)
+	env, err := newQueryEnv(opts.args)
 	if err != nil {
 		fmt.Println("Error:", err)
 		return 1
@@ -309,12 +308,6 @@ func run(args []string, opts options) int {
 		return 0
 	}
 
-	// Key order is recorded only while the input is decoded; output encoders
-	// then read it.
-	if opts.preserveKeyOrder {
-		keyorder.Enable()
-	}
-
 	if opts.inPlace {
 		if err := editInPlace(code, env, sources, opts, indent); err != nil {
 			fmt.Println("Error:", err)
@@ -322,13 +315,6 @@ func run(args []string, opts options) int {
 		}
 		return 0
 	}
-
-	inputs, err := decodeInputs(sources, opts)
-	if err != nil {
-		fmt.Println(err)
-		return 1
-	}
-	keyorder.StopRecording()
 
 	p := &printer{
 		w:          os.Stdout,
@@ -339,8 +325,23 @@ func run(args []string, opts options) int {
 		indent:     indent,
 	}
 
+	status := func() int {
+		if opts.exitStatus {
+			return p.exitCode()
+		}
+		return 0
+	}
+
 	if opts.interactive {
-		jsonBytes, err := codec.Marshal(inputs[0].value, codec.JSON)
+		var value any
+		if !opts.nullInput {
+			value, err = decodeSource(sources[0], false)
+			if err != nil {
+				fmt.Println(err)
+				return 1
+			}
+		}
+		jsonBytes, err := codec.Marshal(value, codec.JSON)
 		if err != nil {
 			fmt.Println("Error preparing TUI buffer:", err)
 			return 1
@@ -361,19 +362,49 @@ func run(args []string, opts options) int {
 			return 1
 		}
 		fmt.Fprintf(os.Stderr, "\033[36m# Query: %s\033[0m\n", queryExpr)
-	}
-
-	for _, in := range inputs {
-		env.filename = in.name
-		if err := executeQuery(code, in.value, env.values, p.print); err != nil {
+		env.filename = sources[0].name()
+		if err := executeQuery(code, value, env.values, p.print); err != nil {
 			fmt.Println(err)
 			return 1
 		}
+		return status()
 	}
-	if opts.exitStatus {
-		return p.exitCode()
+
+	switch {
+	case opts.nullInput:
+		if err := executeQuery(code, nil, env.values, p.print); err != nil {
+			fmt.Println(err)
+			return 1
+		}
+	case opts.slurp:
+		value, err := slurpSources(sources, opts.preserveKeyOrder)
+		if err != nil {
+			fmt.Println(err)
+			return 1
+		}
+		if len(sources) == 1 {
+			env.filename = sources[0].name()
+		}
+		if err := executeQuery(code, value, env.values, p.print); err != nil {
+			fmt.Println(err)
+			return 1
+		}
+	default:
+		// Each file is decoded, queried and printed before the next is read.
+		for _, s := range sources {
+			value, err := decodeSource(s, opts.preserveKeyOrder)
+			if err != nil {
+				fmt.Println(err)
+				return 1
+			}
+			env.filename = s.name()
+			if err := executeQuery(code, value, env.values, p.print); err != nil {
+				fmt.Println(s.wrap(err))
+				return 1
+			}
+		}
 	}
-	return 0
+	return status()
 }
 
 func isTerminal(f *os.File) bool {
