@@ -147,6 +147,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		// Suggest next jq option
 		case msg.String() == "tab":
+			if len(m.jqOptions) == 0 {
+				return m, nil
+			}
 			if !m.showingPreview {
 				m.showingPreview = true
 				m.currentIndex = 0

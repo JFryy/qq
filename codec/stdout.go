@@ -26,6 +26,8 @@ func PrettyFormat(s string, fileType EncodingType, raw bool, monochrome bool) (s
 		case string:
 			// For strings, return directly (escapes already decoded)
 			return val, nil
+		case nil:
+			return "null", nil
 		default:
 			// For numbers, booleans, null - convert to string representation
 			return fmt.Sprintf("%v", val), nil

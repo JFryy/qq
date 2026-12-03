@@ -87,6 +87,9 @@ func (c *Codec) Marshal(v any) ([]byte, error) {
 // lineItems returns the values to write one per line: the elements of an
 // array, or v itself.
 func lineItems(v any) ([]any, error) {
+	if v == nil {
+		return []any{nil}, nil
+	}
 	// A JSON round trip would lose recorded key order, and query results are
 	// already plain JSON values.
 	if keyorder.Enabled() {
