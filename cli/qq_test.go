@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/JFryy/qq/codec"
-	"github.com/itchyny/gojq"
 )
 
 func TestInferFileType(t *testing.T) {
@@ -219,11 +218,7 @@ func TestExecuteQueryNullResult(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			query, err := gojq.Parse(tt.query)
-			if err != nil {
-				t.Fatalf("parse %q: %v", tt.query, err)
-			}
-			got := executeQuery(query, map[string]any{}, codec.JSON, false, true, tt.exitStatus)
+			got := runToStdout(t, tt.query, map[string]any{}, codec.JSON, false, tt.exitStatus)
 			if got != tt.want {
 				t.Errorf("exit code %d, want %d", got, tt.want)
 			}

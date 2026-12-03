@@ -8,23 +8,29 @@ import (
 	"testing"
 
 	"github.com/JFryy/qq/codec"
-	"github.com/itchyny/gojq"
 )
+
+// streamingQueryValues supplies the $ARGS binding declared by mustCompile.
+func streamingQueryValues(t *testing.T) []any {
+	t.Helper()
+	env, err := newQueryEnv(nil, nil)
+	if err != nil {
+		t.Fatalf("newQueryEnv: %v", err)
+	}
+	return env.values
+}
 
 func TestExecuteStreamingQuery_BasicObject(t *testing.T) {
 	input := `{"name":"Alice","age":30}`
 	reader := strings.NewReader(input)
-	query, err := gojq.Parse(".")
-	if err != nil {
-		t.Fatalf("failed to parse query: %v", err)
-	}
+	code := mustCompile(t, ".")
 
 	// Capture stdout
 	old := os.Stdout
 	r, w, _ := os.Pipe()
 	os.Stdout = w
 
-	executeStreamingQuery(query, reader, codec.JSON, codec.JSON, false, true)
+	executeStreamingQuery(code, streamingQueryValues(t), reader, codec.JSON, codec.JSON, false, true)
 
 	w.Close()
 	os.Stdout = old
@@ -45,17 +51,14 @@ func TestExecuteStreamingQuery_BasicObject(t *testing.T) {
 func TestExecuteStreamingQuery_Array(t *testing.T) {
 	input := `[1,2,3]`
 	reader := strings.NewReader(input)
-	query, err := gojq.Parse(".")
-	if err != nil {
-		t.Fatalf("failed to parse query: %v", err)
-	}
+	code := mustCompile(t, ".")
 
 	// Capture stdout
 	old := os.Stdout
 	r, w, _ := os.Pipe()
 	os.Stdout = w
 
-	executeStreamingQuery(query, reader, codec.JSON, codec.JSON, false, true)
+	executeStreamingQuery(code, streamingQueryValues(t), reader, codec.JSON, codec.JSON, false, true)
 
 	w.Close()
 	os.Stdout = old
@@ -74,17 +77,14 @@ func TestExecuteStreamingQuery_WithFilter(t *testing.T) {
 	input := `{"a":1,"b":2,"c":3}`
 	reader := strings.NewReader(input)
 	// Select only path-value pairs (length == 2), not the closing marker
-	query, err := gojq.Parse("select(length == 2)")
-	if err != nil {
-		t.Fatalf("failed to parse query: %v", err)
-	}
+	code := mustCompile(t, "select(length == 2)")
 
 	// Capture stdout
 	old := os.Stdout
 	r, w, _ := os.Pipe()
 	os.Stdout = w
 
-	executeStreamingQuery(query, reader, codec.JSON, codec.JSON, false, true)
+	executeStreamingQuery(code, streamingQueryValues(t), reader, codec.JSON, codec.JSON, false, true)
 
 	w.Close()
 	os.Stdout = old
@@ -112,17 +112,14 @@ func TestExecuteStreamingQuery_WithFilter(t *testing.T) {
 func TestExecuteStreamingQuery_NestedStructure(t *testing.T) {
 	input := `{"user":{"name":"Bob","id":123}}`
 	reader := strings.NewReader(input)
-	query, err := gojq.Parse(".")
-	if err != nil {
-		t.Fatalf("failed to parse query: %v", err)
-	}
+	code := mustCompile(t, ".")
 
 	// Capture stdout
 	old := os.Stdout
 	r, w, _ := os.Pipe()
 	os.Stdout = w
 
-	executeStreamingQuery(query, reader, codec.JSON, codec.JSON, false, true)
+	executeStreamingQuery(code, streamingQueryValues(t), reader, codec.JSON, codec.JSON, false, true)
 
 	w.Close()
 	os.Stdout = old

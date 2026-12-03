@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bytes"
 	"fmt"
 	"io"
 	"os"
@@ -11,27 +10,44 @@ import (
 	"github.com/JFryy/qq/codec"
 	qqjson "github.com/JFryy/qq/codec/json"
 	"github.com/JFryy/qq/codec/keyorder"
+	qqyaml "github.com/JFryy/qq/codec/yaml"
 	"github.com/JFryy/qq/internal/tui"
 	"github.com/goccy/go-json"
 	"github.com/itchyny/gojq"
 	"github.com/spf13/cobra"
 )
 
+type options struct {
+	inputType        string
+	outputType       string
+	inputSet         bool
+	outputSet        bool
+	rawOutput        bool
+	interactive      bool
+	monochrome       bool
+	stream           bool
+	slurp            bool
+	exitStatus       bool
+	preserveKeyOrder bool
+	nullInput        bool
+	fromFile         string
+	indent           int
+	indentSet        bool
+	compact          bool
+	args             []string
+	jsonArgs         []string
+	inPlace          bool
+	completion       string
+}
+
 func CreateRootCmd() *cobra.Command {
-	var inputType, outputType string
-	var rawOutput bool
-	var interactive bool
+	var opts options
 	var version bool
 	var help bool
-	var monochrome bool
-	var stream bool
-	var slurp bool
-	var exitStatus bool
-	var preserveKeyOrder bool
 	encodings := strings.Join(codec.GetSupportedExtensions(), ", ")
 	desc := fmt.Sprintf("qq is a interoperable configuration format transcoder with jq querying ability powered by gojq. qq is multi modal, and can be used as a replacement for jq or be interacted with via a repl with autocomplete and realtime rendering preview for building queries. Supported formats include %s", encodings)
 	cmd := &cobra.Command{
-		Use:   "qq [expression] [file] [flags] \n  cat [file] | qq [expression] [flags] \n  qq -I file",
+		Use:   "qq [expression] [file...] [flags] \n  cat [file] | qq [expression] [flags] \n  qq -I file",
 		Short: "qq - JQ processing with conversions for popular configuration formats.",
 
 		Long: desc,
@@ -40,7 +56,21 @@ func CreateRootCmd() *cobra.Command {
 				fmt.Println("qq version", resolveVersion())
 				os.Exit(0)
 			}
-			if len(args) == 0 && !cmd.Flags().Changed("input") && !cmd.Flags().Changed("output") && !cmd.Flags().Changed("raw-input") && isTerminal(os.Stdin) {
+			if help {
+				if err := cmd.Help(); err != nil {
+					fmt.Println(err)
+					os.Exit(1)
+				}
+				os.Exit(0)
+			}
+			if opts.completion != "" {
+				if err := writeCompletion(cmd, opts.completion, os.Stdout); err != nil {
+					fmt.Println("Error:", err)
+					os.Exit(1)
+				}
+				os.Exit(0)
+			}
+			if len(args) == 0 && !opts.nullInput && opts.fromFile == "" && !cmd.Flags().Changed("input") && !cmd.Flags().Changed("output") && !cmd.Flags().Changed("raw-input") && isTerminal(os.Stdin) {
 				err := cmd.Help()
 				if err != nil {
 					fmt.Println(err)
@@ -48,238 +78,302 @@ func CreateRootCmd() *cobra.Command {
 				}
 				os.Exit(0)
 			}
-			handleCommand(cmd, args, inputType, outputType, rawOutput, help, interactive, monochrome, stream, slurp, exitStatus, preserveKeyOrder)
+			opts.inputSet = cmd.Flags().Changed("input")
+			opts.outputSet = cmd.Flags().Changed("output")
+			opts.indentSet = cmd.Flags().Changed("indent")
+			os.Exit(run(args, opts))
 		},
 	}
-	cmd.Flags().StringVarP(&inputType, "input", "i", "json", "specify input file type, only required on parsing stdin.")
-	cmd.Flags().StringVarP(&outputType, "output", "o", "json", "output format, by name or extension (e.g. yaml, toml, csv). Results are written to stdout.")
-	cmd.Flags().BoolVarP(&rawOutput, "raw-output", "r", false, "output strings without escapes and quotes.")
+	cmd.Flags().StringVarP(&opts.inputType, "input", "i", "json", "specify input file type, only required on parsing stdin.")
+	cmd.Flags().StringVarP(&opts.outputType, "output", "o", "json", "output format, by name or extension (e.g. yaml, toml, csv). Results are written to stdout.")
+	cmd.Flags().BoolVarP(&opts.rawOutput, "raw-output", "r", false, "output strings without escapes and quotes.")
 	cmd.Flags().BoolVarP(&help, "help", "h", false, "help for qq")
 	cmd.Flags().BoolVarP(&version, "version", "v", false, "version for qq")
-	cmd.Flags().BoolVarP(&interactive, "interactive", "I", false, "interactive mode for qq")
-	cmd.Flags().BoolVarP(&monochrome, "monochrome-output", "M", false, "disable colored output")
-	cmd.Flags().BoolVar(&stream, "stream", false, "parse input in streaming fashion, emitting path-value pairs (supports: json, jsonl, yaml, csv, tsv, line)")
-	cmd.Flags().BoolVarP(&slurp, "slurp", "s", false, "read all inputs into an array and use it as the single input value")
-	cmd.Flags().BoolVarP(&exitStatus, "exit-status", "e", false, "set exit status code based on the output")
-	cmd.Flags().BoolVarP(&preserveKeyOrder, "preserve-key-order", "k", false, "keep input key order for objects the query passes through unchanged; objects it creates or modifies have sorted keys (input: json, jsonc, jsonl, yaml, xml, csv, tsv; output: json, jsonl, yaml, xml, csv, tsv)")
+	cmd.Flags().BoolVarP(&opts.interactive, "interactive", "I", false, "interactive mode for qq")
+	cmd.Flags().BoolVarP(&opts.monochrome, "monochrome-output", "M", false, "disable colored output")
+	cmd.Flags().BoolVar(&opts.stream, "stream", false, "parse input in streaming fashion, emitting path-value pairs (supports: json, jsonl, yaml, csv, tsv, line)")
+	cmd.Flags().BoolVarP(&opts.slurp, "slurp", "s", false, "read all inputs into an array and use it as the single input value; with several files, their values are combined into one array")
+	cmd.Flags().BoolVarP(&opts.exitStatus, "exit-status", "e", false, "set exit status code based on the output")
+	cmd.Flags().BoolVarP(&opts.preserveKeyOrder, "preserve-key-order", "k", false, "keep input key order for objects the query passes through unchanged; objects it creates or modifies have sorted keys (input: json, jsonc, jsonl, yaml, xml, csv, tsv; output: json, jsonl, yaml, xml, csv, tsv)")
+	cmd.Flags().BoolVarP(&opts.nullInput, "null-input", "n", false, "use null as the input instead of reading stdin or a file")
+	cmd.Flags().StringVarP(&opts.fromFile, "from-file", "f", "", "read the expression from a file; all positional arguments are then input files")
+	cmd.Flags().IntVar(&opts.indent, "indent", 2, "spaces to indent JSON and YAML output with (0-7; 0 gives compact JSON; YAML uses at least 2)")
+	cmd.Flags().BoolVarP(&opts.compact, "compact-output", "c", false, "write each JSON result on a single line")
+	cmd.Flags().StringArrayVar(&opts.args, "arg", nil, "set $name to a string: --arg name value (repeatable)")
+	cmd.Flags().StringArrayVar(&opts.jsonArgs, "argjson", nil, "set $name to a JSON value: --argjson name value (repeatable)")
+	cmd.Flags().BoolVarP(&opts.inPlace, "in-place", "w", false, "update the input files in place, each in its own format; the query must produce one result per file (comments and formatting are not preserved; add -k to keep key order)")
+	cmd.Flags().StringVar(&opts.completion, "completion", "", "print a shell completion script (bash, zsh, fish, powershell)")
+	registerCompletions(cmd)
 
 	return cmd
 }
 
-func handleCommand(cmd *cobra.Command, args []string, inputtype string, outputtype string, rawInput bool, help bool, interactive bool, monochrome bool, stream bool, slurp bool, exitStatus bool, preserveKeyOrder bool) {
-	var input []byte
-	var err error
-	var expression string
-	var filename string
-	var inputReader io.Reader
-
-	if help {
-		val := CreateRootCmd().Help()
-		fmt.Println(val)
-		os.Exit(0)
+func validateOptions(o options) error {
+	conflicts := []struct {
+		a, b string
+		set  bool
+	}{
+		{"stream", "interactive", o.stream && o.interactive},
+		{"slurp", "stream", o.slurp && o.stream},
+		{"slurp", "interactive", o.slurp && o.interactive},
+		// Streaming already emits paths in document order, and interactive
+		// mode re-encodes query results without recorded key order.
+		{"preserve-key-order", "stream", o.preserveKeyOrder && o.stream},
+		{"preserve-key-order", "interactive", o.preserveKeyOrder && o.interactive},
+		{"null-input", "stream", o.nullInput && o.stream},
+		{"null-input", "slurp", o.nullInput && o.slurp},
+		{"null-input", "in-place", o.nullInput && o.inPlace},
+		{"in-place", "stream", o.inPlace && o.stream},
+		{"in-place", "interactive", o.inPlace && o.interactive},
+		{"in-place", "slurp", o.inPlace && o.slurp},
+		{"in-place", "raw-output", o.inPlace && o.rawOutput},
 	}
-
-	// Validate: streaming and interactive modes are mutually exclusive
-	if stream && interactive {
-		fmt.Println("Error: --stream and --interactive flags cannot be used together")
-		os.Exit(1)
-	}
-
-	// Validate: slurp and streaming are mutually exclusive
-	if slurp && stream {
-		fmt.Println("Error: --slurp and --stream flags cannot be used together")
-		os.Exit(1)
-	}
-
-	// Validate: slurp and interactive are mutually exclusive
-	if slurp && interactive {
-		fmt.Println("Error: --slurp and --interactive flags cannot be used together")
-		os.Exit(1)
-	}
-
-	// Validate: streaming already emits paths in document order, and
-	// interactive mode re-encodes query results without recorded key order.
-	if preserveKeyOrder && stream {
-		fmt.Println("Error: --preserve-key-order and --stream flags cannot be used together")
-		os.Exit(1)
-	}
-	if preserveKeyOrder && interactive {
-		fmt.Println("Error: --preserve-key-order and --interactive flags cannot be used together")
-		os.Exit(1)
-	}
-
-	// handle input with stdin or file
-	switch len(args) {
-	case 0:
-		expression = "."
-		if stream {
-			inputReader = os.Stdin
-		} else {
-			input, err = io.ReadAll(os.Stdin)
-			if err != nil {
-				fmt.Println(err)
-				os.Exit(1)
-			}
-		}
-	case 1:
-		if isFile(args[0]) {
-			filename = args[0]
-			expression = "."
-			if stream {
-				file, err := os.Open(args[0])
-				if err != nil {
-					fmt.Println(err)
-					os.Exit(1)
-				}
-				inputReader = file
-			} else {
-				// read file content by name
-				input, err = os.ReadFile(args[0])
-				if err != nil {
-					fmt.Println(err)
-					os.Exit(1)
-				}
-			}
-		} else {
-			expression = args[0]
-			if stream {
-				inputReader = os.Stdin
-			} else {
-				input, err = io.ReadAll(os.Stdin)
-				if err != nil {
-					fmt.Println(err)
-					os.Exit(1)
-				}
-			}
-		}
-	case 2:
-		filename = args[1]
-		expression = args[0]
-		if stream {
-			file, err := os.Open(args[1])
-			if err != nil {
-				fmt.Println(err)
-				os.Exit(1)
-			}
-			inputReader = file
-		} else {
-			input, err = os.ReadFile(args[1])
-			if err != nil {
-				fmt.Println(err)
-				os.Exit(1)
-			}
+	for _, c := range conflicts {
+		if c.set {
+			return fmt.Errorf("--%s and --%s flags cannot be used together", c.a, c.b)
 		}
 	}
-
-	var inputCodec codec.EncodingType
-	// Check if -i flag was explicitly set by user
-	inputFlagSet := cmd.Flags().Changed("input")
-
-	if inputFlagSet {
-		// -i flag takes precedence over file extension
-		inputCodec, err = codec.GetEncodingType(inputtype)
-	} else if filename != "" {
-		// Infer from file extension when no -i flag is set
-		inputCodec = inferFileType(filename)
-	} else {
-		inputCodec, err = codec.GetEncodingType(inputtype)
+	if o.indent < 0 || o.indent > 7 {
+		return fmt.Errorf("--indent must be between 0 and 7")
 	}
+	return nil
+}
+
+// source is an input: a file, or stdin when path is empty.
+type source struct {
+	path   string
+	format codec.EncodingType
+}
+
+// name is the value of input_filename for the source.
+func (s source) name() any {
+	if s.path == "" {
+		return nil
+	}
+	return s.path
+}
+
+func (s source) read() ([]byte, error) {
+	if s.path == "" {
+		return io.ReadAll(os.Stdin)
+	}
+	return os.ReadFile(s.path)
+}
+
+func (s source) open() (io.ReadCloser, error) {
+	if s.path == "" {
+		return io.NopCloser(os.Stdin), nil
+	}
+	return os.Open(s.path)
+}
+
+// wrap prefixes err with the file name, if there is one.
+func (s source) wrap(err error) error {
+	if s.path == "" {
+		return err
+	}
+	return fmt.Errorf("%s: %v", s.path, err)
+}
+
+// inputSources resolves the format of each file: -i if given, otherwise the
+// file extension. Without files, the input is stdin.
+func inputSources(files []string, opts options) ([]source, error) {
+	if len(files) == 0 || opts.inputSet {
+		format, err := codec.GetEncodingType(opts.inputType)
+		if err != nil {
+			return nil, err
+		}
+		if len(files) == 0 {
+			return []source{{format: format}}, nil
+		}
+		sources := make([]source, len(files))
+		for i, f := range files {
+			sources[i] = source{path: f, format: format}
+		}
+		return sources, nil
+	}
+	sources := make([]source, len(files))
+	for i, f := range files {
+		sources[i] = source{path: f, format: inferFileType(f)}
+	}
+	return sources, nil
+}
+
+// input is a decoded input value and the file it came from.
+type input struct {
+	name  any
+	value any
+}
+
+func decodeInputs(sources []source, opts options) ([]input, error) {
+	if opts.nullInput {
+		return []input{{}}, nil
+	}
+	var inputs []input
+	slurped := []any{}
+	for _, s := range sources {
+		b, err := s.read()
+		if err != nil {
+			return nil, err
+		}
+		if opts.slurp {
+			values, err := slurpInputs(b, s.format)
+			if err != nil {
+				return nil, s.wrap(err)
+			}
+			if arr, ok := values.([]any); ok {
+				slurped = append(slurped, arr...)
+			}
+			continue
+		}
+		var data any
+		if err := codec.Unmarshal(b, s.format, &data); err != nil {
+			return nil, s.wrap(err)
+		}
+		inputs = append(inputs, input{name: s.name(), value: data})
+	}
+	if opts.slurp {
+		var name any
+		if len(sources) == 1 {
+			name = sources[0].name()
+		}
+		return []input{{name: name, value: slurped}}, nil
+	}
+	return inputs, nil
+}
+
+func run(args []string, opts options) int {
+	if err := validateOptions(opts); err != nil {
+		fmt.Println("Error:", err)
+		return 1
+	}
+
+	expression, files, err := splitArgs(args, opts)
 	if err != nil {
 		fmt.Println(err)
-		os.Exit(1)
+		return 1
+	}
+	switch {
+	case opts.nullInput && len(files) > 0:
+		fmt.Println("Error: --null-input does not read input files")
+		return 1
+	case opts.inPlace && len(files) == 0:
+		fmt.Println("Error: --in-place needs at least one input file")
+		return 1
+	case opts.interactive && len(files) > 1:
+		fmt.Println("Error: --interactive takes a single input file")
+		return 1
 	}
 
-	outputCodec, err := codec.GetEncodingType(outputtype)
+	sources, err := inputSources(files, opts)
 	if err != nil {
 		fmt.Println(err)
-		os.Exit(1)
+		return 1
+	}
+	outputCodec, err := codec.GetEncodingType(opts.outputType)
+	if err != nil {
+		fmt.Println(err)
+		return 1
+	}
+	env, err := newQueryEnv(opts.args, opts.jsonArgs)
+	if err != nil {
+		fmt.Println("Error:", err)
+		return 1
+	}
+	indent := -1
+	if opts.indentSet {
+		indent = opts.indent
+		qqyaml.SetIndent(opts.indent)
 	}
 
-	// Handle streaming mode
-	if stream {
-		// For streaming, we need to read the input and parse it in streaming mode
-		if inputReader == nil {
-			// If we already read the input into memory, create a reader from it
-			inputReader = bytes.NewReader(input)
-		}
-
-		// Execute streaming query
-		query, err := gojq.Parse(expression)
+	var code *gojq.Code
+	if !opts.interactive {
+		code, err = env.compile(expression)
 		if err != nil {
 			fmt.Printf("Error parsing jq expression: %v\n", err)
-			os.Exit(1)
+			return 1
 		}
-
-		executeStreamingQuery(query, inputReader, inputCodec, outputCodec, rawInput, monochrome)
-
-		// Close file if it was opened
-		if file, ok := inputReader.(*os.File); ok && file != os.Stdin {
-			file.Close()
-		}
-		os.Exit(0)
 	}
 
-	// Standard (non-streaming) mode
-	var data any
+	if opts.stream {
+		for _, s := range sources {
+			reader, err := s.open()
+			if err != nil {
+				fmt.Println(err)
+				return 1
+			}
+			env.filename = s.name()
+			executeStreamingQuery(code, env.values, reader, s.format, outputCodec, opts.rawOutput, opts.monochrome)
+			reader.Close()
+		}
+		return 0
+	}
 
 	// Key order is recorded only while the input is decoded; output encoders
 	// then read it.
-	if preserveKeyOrder {
+	if opts.preserveKeyOrder {
 		keyorder.Enable()
 	}
-	if slurp {
-		// Slurp mode: read multiple JSON values and combine into array
-		data, err = slurpInputs(input, inputCodec)
-		if err != nil {
-			fmt.Println(err)
-			os.Exit(1)
+
+	if opts.inPlace {
+		if err := editInPlace(code, env, sources, opts, indent); err != nil {
+			fmt.Println("Error:", err)
+			return 1
 		}
-	} else {
-		err = codec.Unmarshal(input, inputCodec, &data)
-		if err != nil {
-			fmt.Println(err)
-			os.Exit(1)
-		}
+		return 0
+	}
+
+	inputs, err := decodeInputs(sources, opts)
+	if err != nil {
+		fmt.Println(err)
+		return 1
 	}
 	keyorder.StopRecording()
 
-	if !interactive {
-		query, err := gojq.Parse(expression)
+	p := &printer{
+		w:          os.Stdout,
+		format:     outputCodec,
+		raw:        opts.rawOutput,
+		monochrome: opts.monochrome,
+		compact:    opts.compact,
+		indent:     indent,
+	}
+
+	if opts.interactive {
+		jsonBytes, err := codec.Marshal(inputs[0].value, codec.JSON)
 		if err != nil {
-			fmt.Printf("Error parsing jq expression: %v\n", err)
-			os.Exit(1)
+			fmt.Println("Error preparing TUI buffer:", err)
+			return 1
 		}
-
-		exitCode := executeQuery(query, data, outputCodec, rawInput, monochrome, exitStatus)
-		os.Exit(exitCode)
+		queryExpr, ok, err := tui.Interact(string(jsonBytes))
+		if err != nil {
+			fmt.Println(err)
+			return 1
+		}
+		// Status messages go to stderr so stdout holds only the query result.
+		if !ok {
+			fmt.Fprintln(os.Stderr, "\033[33mExited without executing query\033[0m")
+			return 0
+		}
+		code, err = env.compile(queryExpr)
+		if err != nil {
+			fmt.Printf("Error parsing selected jq expression: %v\n", err)
+			return 1
+		}
+		fmt.Fprintf(os.Stderr, "\033[36m# Query: %s\033[0m\n", queryExpr)
 	}
 
-	jsonBytes, err := codec.Marshal(data, codec.JSON)
-	if err != nil {
-		fmt.Println("Error preparing TUI buffer:", err)
-		os.Exit(1)
+	for _, in := range inputs {
+		env.filename = in.name
+		if err := executeQuery(code, in.value, env.values, p.print); err != nil {
+			fmt.Println(err)
+			return 1
+		}
 	}
-
-	queryExpr, ok, err := tui.Interact(string(jsonBytes))
-	if err != nil {
-		fmt.Println(err)
-		os.Exit(1)
+	if opts.exitStatus {
+		return p.exitCode()
 	}
-	// Status messages go to stderr so stdout holds only the query result.
-	if !ok {
-		fmt.Fprintln(os.Stderr, "\033[33mExited without executing query\033[0m")
-		os.Exit(0)
-	}
-
-	query, err := gojq.Parse(queryExpr)
-	if err != nil {
-		fmt.Printf("Error parsing selected jq expression: %v\n", err)
-		os.Exit(1)
-	}
-
-	fmt.Fprintf(os.Stderr, "\033[36m# Query: %s\033[0m\n", queryExpr)
-	exitCode := executeQuery(query, data, outputCodec, rawInput, monochrome, exitStatus)
-	os.Exit(exitCode)
+	return 0
 }
 
 func isTerminal(f *os.File) bool {
@@ -307,54 +401,6 @@ func inferFileType(fName string) codec.EncodingType {
 		return encType
 	}
 	return codec.JSON
-}
-
-func executeQuery(query *gojq.Query, data any, fileType codec.EncodingType, rawOut bool, monochrome bool, exitStatus bool) int {
-	iter := query.Run(data)
-	var lastValue any
-	hasOutput := false
-
-	for {
-		v, ok := iter.Next()
-		if !ok {
-			break
-		}
-		if err, ok := v.(error); ok {
-			fmt.Printf("Error executing jq expression: %v\n", err)
-			return 1
-		}
-
-		hasOutput = true
-		lastValue = v
-
-		b, err := codec.Marshal(v, fileType)
-		if err != nil {
-			fmt.Printf("Error formatting result: %v\n", err)
-			return 1
-		}
-
-		if codec.IsBinaryFormat(fileType) {
-			// For binary formats, write directly to stdout as raw bytes
-			os.Stdout.Write(b)
-		} else {
-			s := string(b)
-			r, _ := codec.PrettyFormat(s, fileType, rawOut, monochrome)
-			fmt.Println(r)
-		}
-	}
-
-	// Handle exit status flag
-	if exitStatus {
-		if !hasOutput {
-			return 4 // No output
-		}
-		// Check if last value is false or null
-		if lastValue == false || lastValue == nil {
-			return 1
-		}
-	}
-
-	return 0
 }
 
 func slurpInputs(input []byte, inputCodec codec.EncodingType) (any, error) {
@@ -418,7 +464,7 @@ func slurpInputs(input []byte, inputCodec codec.EncodingType) (any, error) {
 	return values, nil
 }
 
-func executeStreamingQuery(query *gojq.Query, reader io.Reader, inputType codec.EncodingType, outputType codec.EncodingType, rawOut bool, monochrome bool) {
+func executeStreamingQuery(code *gojq.Code, values []any, reader io.Reader, inputType codec.EncodingType, outputType codec.EncodingType, rawOut bool, monochrome bool) {
 	// Parse input in streaming mode (emits path-value pairs via channels)
 	dataChan, errChan := codec.StreamParser(reader, inputType)
 
@@ -440,7 +486,7 @@ func executeStreamingQuery(query *gojq.Query, reader io.Reader, inputType codec.
 			}
 
 			// Execute query on this stream element and output immediately
-			iter := query.Run(streamElement)
+			iter := code.Run(streamElement, values...)
 			for {
 				v, ok := iter.Next()
 				if !ok {

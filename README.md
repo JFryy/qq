@@ -79,6 +79,35 @@ qq -k '.spec' deployment.yaml -o json
 
 # exit-status - use in conditionals
 echo '{"active":true}' | qq -e '.active' && echo "is active"
+
+# several files run one after another, each in its own format;
+# with -s they are combined into one array, e.g. to merge configs
+qq -s '.[0] * .[1]' base.yaml prod.toml -o yaml
+qq '{file: input_filename, name}' a.json b.yaml
+
+# edit files in place, each written back in its own format. The query must
+# produce one result per file. Comments and formatting are not preserved;
+# add -k to keep key order.
+qq -w '.spec.replicas = 3' deploy.yaml
+qq --in-place '.version = "1.2.0"' package.json config.toml
+
+# variables, environment and null input (no stdin or file is read)
+qq --arg env prod --argjson replicas 3 '.deploy[$env].replicas = $replicas' config.yaml
+qq -n -o yaml '{user: env.USER, home: $ENV.HOME}'
+
+# read the expression from a file; all positional arguments are then input files
+qq -f transform.jq input.yaml
+
+# indentation (JSON and YAML; 0 gives compact JSON) and single-line JSON
+qq --indent 4 . file.json
+qq -c '.items[]' file.json
+
+# several YAML results are written as separate documents
+qq '.[]' list.yaml -o yaml
+
+# shell completion (bash, zsh, fish, powershell)
+source <(qq --completion bash)
+qq --completion zsh > "${fpath[1]}/_qq"
 ```
 
 ## Git

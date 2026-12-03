@@ -1,6 +1,7 @@
 package yaml
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -367,6 +368,35 @@ func TestYAMLRoundTrip(t *testing.T) {
 	}
 	if result2["null"] != nil {
 		t.Errorf("Null field changed: %v", result2["null"])
+	}
+}
+
+// Regression test for #113.
+func TestYAMLRoundTripEdgeCases(t *testing.T) {
+	tests := []struct {
+		name  string
+		value any
+	}{
+		{"one-item list of objects", []any{map[string]any{"a": "x"}}},
+		{"two-item list of objects", []any{map[string]any{"a": "x"}, map[string]any{"b": "y"}}},
+		{"multiline string starting with a tab", map[string]any{"s": "\tx\ny"}},
+		{"multiline string starting with a space", map[string]any{"s": " x\ny"}},
+	}
+	c := Codec{}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out, err := c.Marshal(tt.value)
+			if err != nil {
+				t.Fatalf("marshal: %v", err)
+			}
+			var got any
+			if err := c.Unmarshal(out, &got); err != nil {
+				t.Fatalf("unmarshal %q: %v", out, err)
+			}
+			if !reflect.DeepEqual(got, tt.value) {
+				t.Errorf("round trip of %q: got %#v, want %#v", out, got, tt.value)
+			}
+		})
 	}
 }
 
