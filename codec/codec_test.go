@@ -44,6 +44,53 @@ func TestGetEncodingType(t *testing.T) {
 	}
 }
 
+func TestMarshalNil(t *testing.T) {
+	tests := []struct {
+		encodingType EncodingType
+		want         string
+		wantErr      bool
+	}{
+		{encodingType: JSON, want: "null"},
+		{encodingType: YAML, want: "null\n"},
+		{encodingType: TOML, want: ""},
+		{encodingType: HCL, want: "data = null\n"},
+		{encodingType: GRON, want: " = null;\n"},
+		{encodingType: JSONL, want: "null\n"},
+		{encodingType: ENV, want: ""},
+		{encodingType: PROPERTIES, want: ""},
+		{encodingType: CSV, wantErr: true},
+		{encodingType: INI, wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.encodingType.String(), func(t *testing.T) {
+			got, err := Marshal(nil, tt.encodingType)
+			if tt.wantErr {
+				if err == nil {
+					t.Fatalf("expected error, got %q", got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if string(got) != tt.want {
+				t.Errorf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestPrettyFormatRawNull(t *testing.T) {
+	got, err := PrettyFormat("null", JSON, true, true)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got != "null" {
+		t.Errorf("got %q, want %q", got, "null")
+	}
+}
+
 func TestMarshal(t *testing.T) {
 	data := map[string]any{"key": "value"}
 	tests := []struct {

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/JFryy/qq/codec"
+	"github.com/itchyny/gojq"
 )
 
 func TestInferFileType(t *testing.T) {
@@ -200,6 +201,40 @@ func TestExecuteQueryBasic(t *testing.T) {
 				t.Error("Expected data, got nil")
 			}
 		})
+	}
+}
+
+func TestExecuteQueryNullResult(t *testing.T) {
+	tests := []struct {
+		name       string
+		query      string
+		exitStatus bool
+		want       int
+	}{
+		{name: "missing key", query: ".missing", want: 0},
+		{name: "null literal", query: "null", want: 0},
+		{name: "alternative to null", query: ".a // null", want: 0},
+		{name: "exit status on null", query: ".missing", exitStatus: true, want: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			query, err := gojq.Parse(tt.query)
+			if err != nil {
+				t.Fatalf("parse %q: %v", tt.query, err)
+			}
+			got := executeQuery(query, map[string]any{}, codec.JSON, false, true, tt.exitStatus)
+			if got != tt.want {
+				t.Errorf("exit code %d, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestOutputFlagDescribesFormat(t *testing.T) {
+	usage := CreateRootCmd().Flags().Lookup("output").Usage
+	if strings.Contains(usage, "inferred") || !strings.Contains(usage, "output format") {
+		t.Errorf("unexpected -o usage: %q", usage)
 	}
 }
 

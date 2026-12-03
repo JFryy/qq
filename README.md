@@ -17,7 +17,9 @@ Read-only (output falls back to another encoder): `.html` (written as XML), `.tx
 
 ## Transcoding Between Formats
 
-Any input format can be transcoded to any output format in a single command. Use `-i`/`--input` and `-o`/`--output` to specify formats explicitly, or let `qq` detect them from the file extension.
+Any input format can be transcoded to any output format in a single command. The input format is detected from the file extension, or set with `-i`/`--input` (required for stdin unless it is JSON). The output format is set with `-o`/`--output` and defaults to JSON; results are always written to stdout.
+
+Queries that return `null` print it in the output format. Formats with no null (TOML, env, properties) print an empty document, and formats that only hold tables or records (CSV, TSV, INI, Parquet, Avro) report an error, as they do for any scalar result.
 
 ```sh
 # YAML → JSON

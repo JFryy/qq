@@ -55,6 +55,10 @@ func normalizeQueryValues(value any) any {
 // Convert whole-valued float64 values to int64 first so the TOML output
 // preserves integer typing for round-trips through type-checked TOML.
 func (c Codec) Marshal(v any) ([]byte, error) {
+	// TOML has no null; an empty document matches how null keys are dropped.
+	if v == nil {
+		return []byte{}, nil
+	}
 	return toml.Marshal(normalizeIntegerFloats(v))
 }
 

@@ -208,6 +208,21 @@ test_gojq_functionality() {
     run_test "null coalescing" \
         "echo '{\"a\":null}' | bin/qq '.a // \"default\"' | grep -q 'default'"
 
+    run_test "missing key prints null" \
+        "echo '{}' | bin/qq '.missing' | grep -qx 'null'"
+
+    run_test "null literal prints null" \
+        "echo '{}' | bin/qq 'null' | grep -qx 'null'"
+
+    run_test "null in yaml output" \
+        "echo '{}' | bin/qq '.missing' -o yaml | grep -qx 'null'"
+
+    run_test "raw null prints null" \
+        "echo '{}' | bin/qq -r '.missing' | grep -qx 'null'"
+
+    run_test "exit status on null prints null and exits 1" \
+        "out=\$(echo '{}' | bin/qq -e '.missing'); [[ \$? -eq 1 && \"\$out\" == 'null' ]]"
+
     # Sorting
     run_test "sort array" \
         "echo '[3,1,2]' | bin/qq 'sort' | jq -e '. == [1,2,3]'"
