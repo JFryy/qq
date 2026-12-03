@@ -16,9 +16,7 @@ type Codec struct{}
 
 func (c *Codec) Unmarshal(data []byte, v any) error {
 	lines := strings.Split(string(data), "\n")
-	var isArray bool
 	dataMap := make(map[string]any)
-	arrayData := make([]any, 0)
 
 	for _, line := range lines {
 		if len(line) == 0 {
@@ -30,11 +28,17 @@ func (c *Codec) Unmarshal(data []byte, v any) error {
 		}
 
 		key := strings.TrimSpace(parts[0])
-		value := strings.Trim(parts[1], `";`)
-		parsedValue := util.ParseValue(value)
-
-		if strings.HasPrefix(key, "[") && strings.Contains(key, "]") {
-			isArray = true
+		value := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(parts[1]), ";"))
+		var parsedValue any
+		switch value {
+		case "[]":
+			parsedValue = []any{}
+		case "{}":
+			parsedValue = map[string]any{}
+		case "null":
+			parsedValue = nil
+		default:
+			parsedValue = util.ParseValue(strings.Trim(value, `"`))
 		}
 
 		if err := c.setValueJSON(dataMap, key, parsedValue); err != nil {
@@ -42,23 +46,18 @@ func (c *Codec) Unmarshal(data []byte, v any) error {
 		}
 	}
 
-	if isArray && len(dataMap) == 1 {
-		for _, val := range dataMap {
-			if arrayVal, ok := val.([]any); ok {
-				arrayData = arrayVal
-			}
-		}
-	}
-
 	vv := reflect.ValueOf(v)
 	if vv.Kind() != reflect.Pointer || vv.IsNil() {
 		return fmt.Errorf("provided value must be a non-nil pointer")
 	}
-	if isArray && len(arrayData) > 0 {
-		vv.Elem().Set(reflect.ValueOf(arrayData))
-	} else {
-		vv.Elem().Set(reflect.ValueOf(dataMap))
+	if root, ok := dataMap[""]; ok && len(dataMap) == 1 {
+		switch root.(type) {
+		case []any, map[string]any:
+			vv.Elem().Set(reflect.ValueOf(root))
+			return nil
+		}
 	}
+	vv.Elem().Set(reflect.ValueOf(dataMap))
 
 	return nil
 }
@@ -73,6 +72,10 @@ func (c *Codec) traverseJSON(prefix string, v any, buf *bytes.Buffer) {
 	rv := reflect.ValueOf(v)
 	switch rv.Kind() {
 	case reflect.Map:
+		if rv.Len() == 0 {
+			fmt.Fprintf(buf, "%s = {};\n", prefix)
+			return
+		}
 		keys := rv.MapKeys()
 		sort.Slice(keys, func(i, j int) bool {
 			return fmt.Sprint(keys[i]) < fmt.Sprint(keys[j])
@@ -82,6 +85,10 @@ func (c *Codec) traverseJSON(prefix string, v any, buf *bytes.Buffer) {
 			c.traverseJSON(addPrefix(prefix, strKey), rv.MapIndex(key).Interface(), buf)
 		}
 	case reflect.Slice:
+		if rv.Len() == 0 {
+			fmt.Fprintf(buf, "%s = [];\n", prefix)
+			return
+		}
 		for i := 0; i < rv.Len(); i++ {
 			c.traverseJSON(fmt.Sprintf("%s[%d]", prefix, i), rv.Index(i).Interface(), buf)
 		}

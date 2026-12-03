@@ -34,10 +34,43 @@ func (c *Codec) Marshal(v any) ([]byte, error) {
 	default:
 		m = map[string]any{"value": v}
 	}
+	if err := validateValue(m, "root"); err != nil {
+		return nil, err
+	}
 	if keyorder.Enabled() {
 		return marshalOrdered(m)
 	}
 	return mxj.Map(m).XmlIndent("", indent)
+}
+
+func validateValue(value any, location string) error {
+	switch v := value.(type) {
+	case nil:
+		return fmt.Errorf("xml: cannot represent null at %s", location)
+	case map[string]any:
+		if len(v) == 0 {
+			return fmt.Errorf("xml: cannot represent empty object at %s", location)
+		}
+		for _, key := range keyorder.Keys(v) {
+			if err := validateValue(v[key], fmt.Sprintf("key %q", key)); err != nil {
+				return err
+			}
+		}
+	case []any:
+		if len(v) == 0 {
+			return fmt.Errorf("xml: cannot represent empty array at %s", location)
+		}
+		for i, item := range v {
+			if err := validateValue(item, fmt.Sprintf("%s[%d]", location, i)); err != nil {
+				return err
+			}
+		}
+	case []string:
+		if len(v) == 0 {
+			return fmt.Errorf("xml: cannot represent empty array at %s", location)
+		}
+	}
+	return nil
 }
 
 func (c *Codec) Unmarshal(input []byte, v any) error {
@@ -266,12 +299,6 @@ func writeMap(b *bytes.Buffer, key string, m map[string]any, p pretty) error {
 }
 
 func writeList(b *bytes.Buffer, key string, list []any, p pretty) error {
-	if len(list) == 0 {
-		// Matches mxj's output for an empty list.
-		b.WriteString(p.padding + indent + "<" + key + p.padding + "/>")
-		endLine(b, p)
-		return nil
-	}
 	for _, item := range list {
 		if err := writeElement(b, key, item, p.indented()); err != nil {
 			return err
