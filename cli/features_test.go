@@ -307,11 +307,36 @@ func TestEditInPlace(t *testing.T) {
 		}
 	}
 
-	if err := edit(`.`, options{}, yamlFile, link); err == nil || !strings.Contains(err.Error(), "are the same file") {
-		t.Errorf("same file twice: error = %v", err)
+	hardLink := filepath.Join(dir, "hard.yaml")
+	if err := os.Link(yamlFile, hardLink); err != nil {
+		t.Fatal(err)
+	}
+	wd, _ := os.Getwd()
+	relative, _ := filepath.Rel(wd, yamlFile)
+	for _, other := range []string{link, hardLink, relative} {
+		if err := edit(`.`, options{}, yamlFile, other); err == nil || !strings.Contains(err.Error(), "are the same file") {
+			t.Errorf("same file as %s: error = %v", other, err)
+		}
+	}
+	os.Remove(hardLink)
+
+	// TOML cannot hold an integer above int64; the file must not be rewritten.
+	tomlFile := filepath.Join(dir, "big.toml")
+	os.WriteFile(tomlFile, []byte("x = 1\n"), 0o644)
+	if err := edit(`.x = 9223372036854775808`, options{}, tomlFile); err == nil || !strings.Contains(err.Error(), "file left unchanged") {
+		t.Errorf("lossy toml: error = %v", err)
+	}
+	if got, _ := os.ReadFile(tomlFile); string(got) != "x = 1\n" {
+		t.Errorf("lossy toml changed the file: %q", got)
 	}
 
-	for name, content := range map[string]string{"notes.txt": "a\nb\n", "settings.ini": "top=1\n[s]\nk=v\n", "data.csv": "id\n007\n"} {
+	for name, content := range map[string]string{
+		"notes.txt":    "a\nb\n",
+		"settings.ini": "top=1\n[s]\nk=v\n",
+		"data.csv":     "id\n007\n",
+		"conf.jsonc":   "{\"a\": 1 // note\n}\n",
+		"ns.xml":       "<r xmlns:x=\"u\"><x:a>1</x:a></r>\n",
+	} {
 		path := filepath.Join(dir, name)
 		os.WriteFile(path, []byte(content), 0o644)
 		if err := edit(`.`, options{}, path); err == nil || !strings.Contains(err.Error(), "--in-place does not support") {

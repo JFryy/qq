@@ -8,20 +8,19 @@ import (
 
 	"github.com/JFryy/qq/codec"
 	"github.com/JFryy/qq/codec/keyorder"
+	"github.com/goccy/go-json"
 	"github.com/itchyny/gojq"
 )
 
-// inPlaceFormats are the formats whose encoder writes the same format back
-// without changing decoded values. Others are read-only, lose data when
-// decoded (INI keys outside sections, CSV and TSV type coercion) or can change
+// inPlaceFormats are the formats whose encoder writes the same format back.
+// Others are read-only, lose data when decoded (INI keys outside sections,
+// CSV and TSV type coercion, XML namespaces, JSONC comments) or can change
 // meaning when re-encoded (HCL lists of objects become blocks).
 var inPlaceFormats = map[codec.EncodingType]bool{
 	codec.JSON:       true,
-	codec.JSONC:      true,
 	codec.JSONL:      true,
 	codec.YAML:       true,
 	codec.TOML:       true,
-	codec.XML:        true,
 	codec.ENV:        true,
 	codec.PROPERTIES: true,
 	codec.GRON:       true,
@@ -37,7 +36,11 @@ func editInPlace(code *gojq.Code, env *queryEnv, sources []source, opts options,
 		data   []byte
 	}
 	var edits []edit
-	seen := map[string]string{}
+	type seenFile struct {
+		path string
+		info os.FileInfo
+	}
+	var seen []seenFile
 	for _, s := range sources {
 		if !inPlaceFormats[s.format] {
 			return fmt.Errorf("%s: --in-place does not support %s files", s.path, s.format)
@@ -53,10 +56,12 @@ func editInPlace(code *gojq.Code, env *queryEnv, sources []source, opts options,
 		if !info.Mode().IsRegular() {
 			return fmt.Errorf("%s: --in-place needs a regular file", s.path)
 		}
-		if prev, ok := seen[target]; ok {
-			return fmt.Errorf("%s and %s are the same file", prev, s.path)
+		for _, prev := range seen {
+			if os.SameFile(prev.info, info) {
+				return fmt.Errorf("%s and %s are the same file", prev.path, s.path)
+			}
 		}
-		seen[target] = s.path
+		seen = append(seen, seenFile{s.path, info})
 
 		if opts.outputSet {
 			out, err := codec.GetEncodingType(opts.outputType)
@@ -100,6 +105,9 @@ func editInPlace(code *gojq.Code, env *queryEnv, sources []source, opts options,
 		if !codec.IsBinaryFormat(s.format) && !bytes.HasSuffix(b, []byte("\n")) {
 			b = append(b, '\n')
 		}
+		if err := checkRoundTrip(b, s.format, results[0]); err != nil {
+			return fmt.Errorf("%s: %v; file left unchanged", s.path, err)
+		}
 		edits = append(edits, edit{target, info.Mode().Perm(), b})
 	}
 
@@ -107,6 +115,27 @@ func editInPlace(code *gojq.Code, env *queryEnv, sources []source, opts options,
 		if err := writeFileAtomic(e.target, e.mode, e.data); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// checkRoundTrip returns an error unless b, the encoding of v, decodes back to
+// the same value. It guards against encoders that cannot represent v exactly.
+func checkRoundTrip(b []byte, format codec.EncodingType, v any) error {
+	var back any
+	if err := codec.Unmarshal(b, format, &back); err != nil {
+		return fmt.Errorf("the %s output would not read back: %v", format, err)
+	}
+	want, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	got, err := json.Marshal(back)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(want, got) {
+		return fmt.Errorf("%s cannot represent the result exactly", format)
 	}
 	return nil
 }

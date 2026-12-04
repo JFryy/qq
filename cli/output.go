@@ -53,7 +53,7 @@ func (p *printer) print(v any) error {
 		return fmt.Errorf("Error formatting result: %v", err)
 	}
 	// Encoders may end documents with a newline; raw strings are kept as is.
-	if doc {
+	if _, isString := v.(string); !(p.raw && isString) {
 		s = strings.TrimSuffix(s, "\n")
 	}
 	_, err = fmt.Fprintln(p.w, s)

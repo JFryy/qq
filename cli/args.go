@@ -103,14 +103,14 @@ func newQueryEnv(args []namedArg) (*queryEnv, error) {
 		if !variableName.MatchString(a.name) {
 			return nil, fmt.Errorf("%s: invalid variable name %q", flag, a.name)
 		}
+		if _, seen := named[a.name]; seen {
+			continue
+		}
 		var v any = a.value
 		if a.json {
 			if err := qqjson.Unmarshal([]byte(a.value), &v); err != nil {
 				return nil, fmt.Errorf("%s %s: invalid JSON value: %v", flag, a.name, err)
 			}
-		}
-		if _, seen := named[a.name]; seen {
-			continue
 		}
 		named[a.name] = v
 		if a.name != "ARGS" {

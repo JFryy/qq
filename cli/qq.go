@@ -77,6 +77,10 @@ func CreateRootCmd() *cobra.Command {
 				}
 				os.Exit(0)
 			}
+			if cmd.Flags().Changed("from-file") && opts.fromFile == "" {
+				fmt.Println("Error: --from-file needs a file name")
+				os.Exit(1)
+			}
 			opts.inputSet = cmd.Flags().Changed("input")
 			opts.outputSet = cmd.Flags().Changed("output")
 			opts.indentSet = cmd.Flags().Changed("indent")
