@@ -112,6 +112,27 @@ func TestCodecMarshalSortedKeys(t *testing.T) {
 	}
 }
 
+func TestCodecMarshalRejectsEmptyAndNullValues(t *testing.T) {
+	codec := &Codec{}
+	for _, tt := range []struct {
+		name  string
+		input map[string]any
+		want  string
+	}{
+		{"default null", map[string]any{"a": nil}, `ini: cannot represent null at key "a"`},
+		{"default array", map[string]any{"a": []any{}}, `ini: cannot represent empty array at key "a"`},
+		{"section null", map[string]any{"s": map[string]any{"a": nil}}, `ini: cannot represent null at key "s.a"`},
+		{"section array", map[string]any{"s": map[string]any{"a": []any{}}}, `ini: cannot represent empty array at key "s.a"`},
+		{"section object value", map[string]any{"s": map[string]any{"a": map[string]any{}}}, `ini: cannot represent empty object at key "s.a"`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := codec.Marshal(tt.input); err == nil || err.Error() != tt.want {
+				t.Errorf("Marshal() error = %v, want %q", err, tt.want)
+			}
+		})
+	}
+}
+
 func TestCodecMarshalRejectsNonMap(t *testing.T) {
 	codec := &Codec{}
 	for _, input := range []any{nil, "text", 42, []any{"item"}} {

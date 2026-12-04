@@ -9,7 +9,12 @@ skipped_tests=0
 failed_tests=0
 
 # Cleanup function
+cli_tmp_dir=""
+
 cleanup() {
+    if [[ -n "$cli_tmp_dir" ]]; then
+        rm -rf "$cli_tmp_dir"
+    fi
     if [[ $failed_tests -gt 0 ]]; then
         print "red" "Tests failed! $failed_tests failures out of $total_tests tests"
         exit 1
@@ -368,6 +373,47 @@ test_exit_status_functionality() {
         "echo '{\"ready\":true}' | bin/qq -e '.ready' && echo 'success' | grep -q 'success'"
 }
 
+# Test CLI options: variables, null input, files, output and in-place editing
+test_cli_options() {
+    print "yellow" "Testing CLI options..."
+
+    cli_tmp_dir=$(mktemp -d)
+    local dir="$cli_tmp_dir"
+    printf 'a: 1\nb: 1\n' > "$dir/base.yaml"
+    printf 'b = 2\n' > "$dir/prod.toml"
+    printf '.b + 1\n' > "$dir/prog.jq"
+
+    run_test "null input with env" \
+        "HOME=/h bin/qq -n -r 'env.HOME' | grep -qx '/h'"
+    run_test "\$ENV" \
+        "HOME=/h bin/qq -n -r '\$ENV.HOME' | grep -qx '/h'"
+    run_test "--arg and --argjson" \
+        "bin/qq -n -c --arg env prod --argjson n 3 '[\$env, \$n, \$ARGS.named.env]' | grep -qx '\[\"prod\",3,\"prod\"\]'"
+    run_test "--argjson rejects invalid JSON" \
+        "out=\$(bin/qq -n --argjson n '{' .); rc=\$?; [[ \$rc -eq 1 && \$out == *'invalid JSON value'* ]]"
+    run_test "--from-file" \
+        "bin/qq -f '$dir/prog.jq' '$dir/prod.toml' | grep -qx '3'"
+    run_test "multiple files with input_filename" \
+        "[[ \"\$(bin/qq -r 'input_filename' '$dir/base.yaml' '$dir/prod.toml')\" == \"\$(printf '%s\n%s' '$dir/base.yaml' '$dir/prod.toml')\" ]]"
+    run_test "slurp merges files" \
+        "bin/qq -s -c '.[0] * .[1]' '$dir/base.yaml' '$dir/prod.toml' | grep -qx '{\"a\":1,\"b\":2}'"
+    run_test "--indent and --compact-output" \
+        "bin/qq --indent 4 . '$dir/prod.toml' | grep -qx '    \"b\": 2' && bin/qq -c '{x:[1]}' -n | grep -qx '{\"x\":\[1\]}'"
+    run_test "yaml results are separate documents" \
+        "[[ \"\$(echo '[{\"a\":1},{\"b\":2}]' | bin/qq '.[]' -o yaml)\" == \"\$(printf 'a: 1\n---\nb: 2')\" ]]"
+    run_test "one-item yaml list round-trips" \
+        "echo '[{\"a\":1}]' | bin/qq -o yaml . | bin/qq -i yaml -c . | grep -qx '\[{\"a\":1}\]'"
+    run_test "--completion bash" \
+        "bin/qq --completion bash | grep -q 'complete -o default -F __start_qq qq'"
+    run_test "in-place edit" \
+        "bin/qq -w '.b = 5' '$dir/prod.toml' && bin/qq -c . '$dir/prod.toml' | grep -qx '{\"b\":5}'"
+    run_test "in-place rejects several results" \
+        "out=\$(bin/qq -w '., .' '$dir/prod.toml'); rc=\$?; [[ \$rc -eq 1 && \$out == *'exactly one result per file'* ]] && bin/qq -c . '$dir/prod.toml' | grep -qx '{\"b\":5}'"
+
+    rm -rf "$cli_tmp_dir"
+    cli_tmp_dir=""
+}
+
 # Progress summary
 print_summary() {
     echo
@@ -400,6 +446,9 @@ main() {
 
     # Run exit-status functionality tests
     test_exit_status_functionality
+    echo
+
+    test_cli_options
     echo
 
     # Get test extensions, excluding shell scripts and ini files

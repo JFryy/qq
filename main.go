@@ -28,6 +28,7 @@ func main() {
 	}()
 
 	rootCmd := cli.CreateRootCmd()
+	rootCmd.SetArgs(cli.NormalizeArgs(os.Args[1:]))
 	if err := rootCmd.Execute(); err != nil {
 		fmt.Println(err)
 		os.Exit(1)

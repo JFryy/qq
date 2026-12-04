@@ -10,11 +10,10 @@ import (
 
 	"github.com/JFryy/qq/codec"
 	"github.com/JFryy/qq/codec/keyorder"
-	"github.com/itchyny/gojq"
 )
 
 // runPipeline is an E2E helper that parses input, executes a JQ expression,
-// and captures the serialized output printed by executeQuery.
+// and captures the serialized output printed by runToStdout.
 func runPipeline(t *testing.T, input []byte, inputFormat codec.EncodingType, outputFormat codec.EncodingType, queryStr string, preserveKeyOrder bool, rawOut bool) (string, error) {
 	if preserveKeyOrder {
 		keyorder.Enable()
@@ -27,17 +26,12 @@ func runPipeline(t *testing.T, input []byte, inputFormat codec.EncodingType, out
 	}
 	keyorder.StopRecording()
 
-	q, err := gojq.Parse(queryStr)
-	if err != nil {
-		return "", fmt.Errorf("query parse error: %w", err)
-	}
-
 	// Capture stdout
 	old := os.Stdout
 	r, w, _ := os.Pipe()
 	os.Stdout = w
 
-	exitCode := executeQuery(q, data, outputFormat, rawOut, true, false)
+	exitCode := runToStdout(t, queryStr, data, outputFormat, rawOut, false)
 
 	_ = w.Close()
 	os.Stdout = old
@@ -181,9 +175,9 @@ func TestE2E_KeyPreservation_Formats(t *testing.T) {
 		{
 			name:         "YAML output",
 			outputFormat: codec.YAML,
-			expected: `zebra: 1
-apple: 2
-mango: 3
+			expected: `- zebra: 1
+  apple: 2
+  mango: 3
 `,
 		},
 		{

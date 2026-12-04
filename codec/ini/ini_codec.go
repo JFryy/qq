@@ -2,12 +2,14 @@ package ini
 
 import (
 	"fmt"
+	"maps"
+	"reflect"
+	"slices"
+	"strings"
+
 	"github.com/JFryy/qq/codec/util"
 	"github.com/mitchellh/mapstructure"
 	"gopkg.in/ini.v1"
-	"maps"
-	"slices"
-	"strings"
 )
 
 type Codec struct{}
@@ -47,13 +49,10 @@ func (c *Codec) Marshal(v any) ([]byte, error) {
 		sectionMap, ok := sectionValue.(map[string]any)
 		if !ok {
 			// Handle scalar values by putting them in the default section
-			var valueStr string
-			if sectionValue == nil {
-				valueStr = ""
-			} else {
-				valueStr = fmt.Sprintf("%v", sectionValue)
+			if err := validateValue(sectionValue, section); err != nil {
+				return nil, err
 			}
-			_, err := defaultSection.NewKey(section, valueStr)
+			_, err := defaultSection.NewKey(section, fmt.Sprint(sectionValue))
 			if err != nil {
 				return nil, err
 			}
@@ -67,13 +66,10 @@ func (c *Codec) Marshal(v any) ([]byte, error) {
 
 		for _, key := range slices.Sorted(maps.Keys(sectionMap)) {
 			value := sectionMap[key]
-			var valueStr string
-			if value == nil {
-				valueStr = ""
-			} else {
-				valueStr = fmt.Sprintf("%v", value)
+			if err := validateValue(value, section+"."+key); err != nil {
+				return nil, err
 			}
-			_, err := sec.NewKey(key, valueStr)
+			_, err := sec.NewKey(key, fmt.Sprint(value))
 			if err != nil {
 				return nil, err
 			}
@@ -86,4 +82,21 @@ func (c *Codec) Marshal(v any) ([]byte, error) {
 		return nil, fmt.Errorf("error writing INI data: %v", err)
 	}
 	return []byte(b.String()), nil
+}
+
+func validateValue(value any, key string) error {
+	v := reflect.ValueOf(value)
+	switch v.Kind() {
+	case reflect.Invalid:
+		return fmt.Errorf("ini: cannot represent null at key %q", key)
+	case reflect.Array, reflect.Slice:
+		if v.Len() == 0 {
+			return fmt.Errorf("ini: cannot represent empty array at key %q", key)
+		}
+	case reflect.Map:
+		if v.Len() == 0 {
+			return fmt.Errorf("ini: cannot represent empty object at key %q", key)
+		}
+	}
+	return nil
 }

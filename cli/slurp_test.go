@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/JFryy/qq/codec"
-	"github.com/itchyny/gojq"
 )
 
 func TestSlurpInputs_MultipleJSON(t *testing.T) {
@@ -80,17 +79,12 @@ func TestExecuteQuery_WithSlurp(t *testing.T) {
 		t.Fatalf("slurpInputs failed: %v", err)
 	}
 
-	query, err := gojq.Parse("length")
-	if err != nil {
-		t.Fatalf("failed to parse query: %v", err)
-	}
-
 	// Capture stdout
 	old := os.Stdout
 	r, w, _ := os.Pipe()
 	os.Stdout = w
 
-	exitCode := executeQuery(query, data, codec.JSON, false, true, false)
+	exitCode := runToStdout(t, "length", data, codec.JSON, false, false)
 
 	w.Close()
 	os.Stdout = old
@@ -109,17 +103,12 @@ func TestExecuteQuery_WithSlurp(t *testing.T) {
 }
 
 func TestExecuteQuery_ExitStatus_True(t *testing.T) {
-	query, err := gojq.Parse(".")
-	if err != nil {
-		t.Fatalf("failed to parse query: %v", err)
-	}
-
 	// Capture stdout
 	old := os.Stdout
 	r, w, _ := os.Pipe()
 	os.Stdout = w
 
-	exitCode := executeQuery(query, true, codec.JSON, false, true, true)
+	exitCode := runToStdout(t, ".", true, codec.JSON, false, true)
 
 	w.Close()
 	os.Stdout = old
@@ -133,17 +122,12 @@ func TestExecuteQuery_ExitStatus_True(t *testing.T) {
 }
 
 func TestExecuteQuery_ExitStatus_False(t *testing.T) {
-	query, err := gojq.Parse(".")
-	if err != nil {
-		t.Fatalf("failed to parse query: %v", err)
-	}
-
 	// Capture stdout
 	old := os.Stdout
 	r, w, _ := os.Pipe()
 	os.Stdout = w
 
-	exitCode := executeQuery(query, false, codec.JSON, false, true, true)
+	exitCode := runToStdout(t, ".", false, codec.JSON, false, true)
 
 	w.Close()
 	os.Stdout = old
@@ -157,20 +141,14 @@ func TestExecuteQuery_ExitStatus_False(t *testing.T) {
 }
 
 func TestExecuteQuery_ExitStatus_Null(t *testing.T) {
-	query, err := gojq.Parse(".")
-	if err != nil {
-		t.Fatalf("failed to parse query: %v", err)
-	}
-
 	// Capture stdout - need to handle nil value specially
 	old := os.Stdout
 	r, w, _ := os.Pipe()
 	os.Stdout = w
 
 	// Use a query that produces null without error
-	query, _ = gojq.Parse(".nonexistent")
 	data := map[string]any{}
-	exitCode := executeQuery(query, data, codec.JSON, false, true, true)
+	exitCode := runToStdout(t, ".nonexistent", data, codec.JSON, false, true)
 
 	w.Close()
 	os.Stdout = old
@@ -184,17 +162,12 @@ func TestExecuteQuery_ExitStatus_Null(t *testing.T) {
 }
 
 func TestExecuteQuery_ExitStatus_NoOutput(t *testing.T) {
-	query, err := gojq.Parse("select(. > 10)")
-	if err != nil {
-		t.Fatalf("failed to parse query: %v", err)
-	}
-
 	// Capture stdout
 	old := os.Stdout
 	r, w, _ := os.Pipe()
 	os.Stdout = w
 
-	exitCode := executeQuery(query, 5, codec.JSON, false, true, true)
+	exitCode := runToStdout(t, "select(. > 10)", 5, codec.JSON, false, true)
 
 	w.Close()
 	os.Stdout = old

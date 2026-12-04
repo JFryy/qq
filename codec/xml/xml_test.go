@@ -186,37 +186,26 @@ func TestXMLNestedStructure(t *testing.T) {
 	}
 }
 
-func TestXMLEmptyAndNullValues(t *testing.T) {
-	testData := map[string]any{
-		"name":         "Alice",
-		"middle_name":  "",
-		"optional":     nil,
-		"empty_object": map[string]any{},
-	}
-
+func TestXMLMarshalRejectsEmptyAndNullValues(t *testing.T) {
 	codec := &Codec{}
-
-	// Test marshaling
-	data, err := codec.Marshal(testData)
-	if err != nil {
-		t.Fatalf("Failed to marshal XML with empty/null values: %v", err)
-	}
-
-	// Test unmarshaling
-	var result map[string]any
-	err = codec.Unmarshal(data, &result)
-	if err != nil {
-		t.Fatalf("Failed to unmarshal XML with empty/null values: %v", err)
-	}
-
-	// Verify handling of empty and null values
-	doc := result["doc"].(map[string]any)
-	if doc["name"] != "Alice" {
-		t.Errorf("Expected name 'Alice', got %v", doc["name"])
-	}
-	// Empty strings and nil values may not be preserved in XML
-	if val, exists := doc["middle_name"]; exists && val != "" {
-		t.Errorf("Expected empty or missing middle_name, got %v", val)
+	for _, tt := range []struct {
+		name  string
+		input any
+		want  string
+	}{
+		{"empty array", map[string]any{"a": []any{}}, `xml: cannot represent empty array at key "a"`},
+		{"empty object", map[string]any{"b": map[string]any{}}, `xml: cannot represent empty object at key "b"`},
+		{"null", map[string]any{"c": nil}, `xml: cannot represent null at key "c"`},
+		{"list item", map[string]any{"a": []any{"ok", nil}}, `xml: cannot represent null at key "a"[1]`},
+		{"empty root object", map[string]any{}, `xml: cannot represent empty object at root`},
+		{"empty root array", []any{}, `xml: cannot represent empty array at key "root"`},
+		{"null root", nil, `xml: cannot represent null at key "value"`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := codec.Marshal(tt.input); err == nil || err.Error() != tt.want {
+				t.Errorf("Marshal() error = %v, want %q", err, tt.want)
+			}
+		})
 	}
 }
 

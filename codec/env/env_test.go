@@ -42,6 +42,30 @@ func TestInvalidAssignments(t *testing.T) {
 	}
 }
 
+func TestValidAssignmentForms(t *testing.T) {
+	codec := Codec{}
+	for _, tt := range []struct {
+		input string
+		want  string
+	}{
+		{"\n  # comment\nKEY=plain # inline comment", "plain"},
+		{`export KEY="a # b" # inline comment`, "a # b"},
+		{`KEY='a # b' # inline comment`, "a # b"},
+		{`KEY="a\"b"`, `a"b`},
+		{"KEY=", ""},
+	} {
+		t.Run(tt.input, func(t *testing.T) {
+			var got map[string]string
+			if err := codec.Unmarshal([]byte(tt.input), &got); err != nil {
+				t.Fatal(err)
+			}
+			if value, ok := got["KEY"]; !ok || value != tt.want {
+				t.Errorf("Unmarshal() = %v, want KEY=%q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestAssignmentWhitespace(t *testing.T) {
 	content := " \r\n\t# comment\r\n \texport \t_9=value with spaces\r\nEMPTY=\r\nVALUE=\"%bad # preserved\"\r\n"
 	codec := Codec{}

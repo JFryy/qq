@@ -12,6 +12,14 @@ import (
 
 type Codec struct{}
 
+var indent = 2
+
+// SetIndent sets the number of spaces Marshal indents with. Values below 2
+// use 2, the smallest indentation YAML block collections allow.
+func SetIndent(n int) {
+	indent = n
+}
+
 // Unmarshal handles both single and multi-document YAML.
 // For multi-document YAML (separated by ---), it returns an array of documents.
 // For single-document YAML, it returns the document as-is.
@@ -335,40 +343,9 @@ func timestampString(t time.Time) string {
 // Marshal handles both single values and arrays.
 // For arrays of maps/objects, it outputs multi-document YAML (with --- separators).
 // For simple arrays or single values, it uses standard YAML marshaling.
+// Marshal writes v as a single YAML document. Arrays are written as YAML
+// sequences; multi-document output comes from the CLI separating query results.
 func (c Codec) Marshal(v any) ([]byte, error) {
-	// Check if this is a slice of objects that should be output as multi-document YAML
-	if slice, ok := v.([]any); ok && len(slice) > 0 {
-		// Check if all elements are maps (objects)
-		allMaps := true
-		for _, item := range slice {
-			if _, isMap := item.(map[string]any); !isMap {
-				allMaps = false
-				break
-			}
-		}
-
-		// If all items are maps, output as multi-document YAML
-		if allMaps {
-			var buf bytes.Buffer
-			for i, doc := range slice {
-				// Add document separator
-				if i > 0 {
-					buf.WriteString("\n")
-				}
-				buf.WriteString("---\n")
-
-				// Marshal the document
-				docBytes, err := marshalIndent(doc)
-				if err != nil {
-					return nil, err
-				}
-				buf.Write(docBytes)
-			}
-			return buf.Bytes(), nil
-		}
-	}
-
-	// For everything else, use standard YAML marshaling
 	return marshalIndent(v)
 }
 
@@ -382,7 +359,7 @@ func marshalIndent(v any) ([]byte, error) {
 	}
 	var buf bytes.Buffer
 	enc := yaml.NewEncoder(&buf)
-	enc.SetIndent(2)
+	enc.SetIndent(indent)
 	if err := enc.Encode(v); err != nil {
 		return nil, err
 	}
