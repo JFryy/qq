@@ -19,9 +19,19 @@ func TestParseValue(t *testing.T) {
 
 	SetDisableAutoConvert(true)
 	defer SetDisableAutoConvert(false)
-	for _, input := range []string{"123", "true", "F", "12.34", " 007 "} {
-		if v := ParseValue(input); v != input {
-			t.Errorf("ParseValue(%q) with SetDisableAutoConvert(true) = %#v, want %q", input, v, input)
+	cases := []struct {
+		input string
+		want  string
+	}{
+		{"123", "123"},
+		{"true", "true"},
+		{"F", "F"},
+		{"12.34", "12.34"},
+		{" 007 ", "007"},
+	}
+	for _, tc := range cases {
+		if v := ParseValue(tc.input); v != tc.want {
+			t.Errorf("ParseValue(%q) with SetDisableAutoConvert(true) = %#v, want %q", tc.input, v, tc.want)
 		}
 	}
 }

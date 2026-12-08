@@ -107,7 +107,7 @@ func CreateRootCmd() *cobra.Command {
 	cmd.Flags().Var(namedArgsValue{list: &opts.args, json: true}, "argjson", "set $name to a JSON value (repeatable)")
 	cmd.Flags().BoolVarP(&opts.inPlace, "in-place", "w", false, "update the input files in place, each in its own format; the query must produce one result per file (comments and formatting are not preserved; add -k to keep key order)")
 	cmd.Flags().StringVar(&opts.completion, "completion", "", "print a shell completion script (bash, zsh, fish, powershell)")
-	cmd.Flags().BoolVar(&opts.noAutoConvert, "no-auto-convert", false, "disable automatic type coercion of strings during parsing")
+	cmd.Flags().BoolVar(&opts.noAutoConvert, "no-auto-convert", false, "disable automatic type coercion of strings during parsing (supports: csv, tsv, xml, ini, gron, line)")
 	registerCompletions(cmd)
 
 	return cmd

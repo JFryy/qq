@@ -16,10 +16,10 @@ func SetDisableAutoConvert(disable bool) {
 }
 
 func ParseValue(value string) any {
+	value = strings.TrimSpace(value)
 	if disableAutoConvert.Load() {
 		return value
 	}
-	value = strings.TrimSpace(value)
 
 	if intValue, err := strconv.Atoi(value); err == nil {
 		return intValue
