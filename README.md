@@ -109,6 +109,9 @@ qq '.[]' list.yaml -o yaml
 # shell completion (bash, zsh, fish, powershell)
 source <(qq --completion bash)
 qq --completion zsh > "${fpath[1]}/_qq"
+
+# disable automatic string coercion in flat formats (csv, tsv, xml, ini, gron, line)
+qq --no-auto-convert -i csv '.' data.csv
 ```
 
 ## Git

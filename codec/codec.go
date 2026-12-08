@@ -25,6 +25,7 @@ import (
 	proto "github.com/JFryy/qq/codec/proto"
 	qqtoml "github.com/JFryy/qq/codec/toml"
 	"github.com/JFryy/qq/codec/tsv"
+	"github.com/JFryy/qq/codec/util"
 	"github.com/JFryy/qq/codec/xml"
 	"github.com/JFryy/qq/codec/yaml"
 )
@@ -195,4 +196,10 @@ func Marshal(v any, outputFileType EncodingType) ([]byte, error) {
 
 func IsBinaryFormat(fileType EncodingType) bool {
 	return fileType == PARQUET || fileType == MSGPACK || fileType == CBOR || fileType == AVRO
+}
+
+// SetDisableAutoConvert controls whether unstructured flat-file parsers
+// automatically coerce string values (e.g. "T", "1", "true") into typed values.
+func SetDisableAutoConvert(disable bool) {
+	util.SetDisableAutoConvert(disable)
 }

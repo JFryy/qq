@@ -286,7 +286,7 @@ func TestHelpFlag(t *testing.T) {
 	}
 
 	// Should have the basic flags
-	if !strings.Contains(helpText, "input") || !strings.Contains(helpText, "output") {
-		t.Error("Help text should mention input/output flags")
+	if !strings.Contains(helpText, "input") || !strings.Contains(helpText, "output") || !strings.Contains(helpText, "no-auto-convert") {
+		t.Error("Help text should mention input, output, and no-auto-convert flags")
 	}
 }

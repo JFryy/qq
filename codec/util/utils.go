@@ -3,11 +3,23 @@ package util
 import (
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
+var disableAutoConvert atomic.Bool
+
+// SetDisableAutoConvert controls whether ParseValue disables automatic type
+// coercion in flat-file parsers.
+func SetDisableAutoConvert(disable bool) {
+	disableAutoConvert.Store(disable)
+}
+
 func ParseValue(value string) any {
 	value = strings.TrimSpace(value)
+	if disableAutoConvert.Load() {
+		return value
+	}
 
 	if intValue, err := strconv.Atoi(value); err == nil {
 		return intValue
