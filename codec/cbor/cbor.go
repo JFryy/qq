@@ -14,7 +14,7 @@ func init() {
 	decMode, err = cbor.DecOptions{
 		// Decode CBOR maps to map[string]any instead of map[interface{}]any
 		// so downstream JSON marshaling works correctly.
-		DefaultMapType: reflect.TypeOf(map[string]any{}),
+		DefaultMapType: reflect.TypeFor[map[string]any](),
 	}.DecMode()
 	if err != nil {
 		panic(err)

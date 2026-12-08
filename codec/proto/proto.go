@@ -108,11 +108,11 @@ func (c *Codec) Unmarshal(input []byte, v any) error {
 	}
 	jsonMap, err := ConvertProtoToJSON(protoFile)
 	if err != nil {
-		return fmt.Errorf("error converting to JSON: %v", err)
+		return fmt.Errorf("error converting to JSON: %w", err)
 	}
 	jsonData, err := json.Marshal(jsonMap)
 	if err != nil {
-		return fmt.Errorf("error marshaling JSON: %v", err)
+		return fmt.Errorf("error marshaling JSON: %w", err)
 	}
 	return json.Unmarshal(jsonData, v)
 }

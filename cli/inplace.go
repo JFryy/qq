@@ -83,7 +83,7 @@ func editInPlace(code *gojq.Code, env *queryEnv, sources []source, opts options,
 		err = codec.Unmarshal(input, s.format, &data)
 		keyorder.StopRecording()
 		if err != nil {
-			return fmt.Errorf("%s: %v", s.path, err)
+			return fmt.Errorf("%s: %w", s.path, err)
 		}
 
 		env.filename = s.path
@@ -92,7 +92,7 @@ func editInPlace(code *gojq.Code, env *queryEnv, sources []source, opts options,
 			results = append(results, v)
 			return nil
 		}); err != nil {
-			return fmt.Errorf("%s: %v", s.path, err)
+			return fmt.Errorf("%s: %w", s.path, err)
 		}
 		if len(results) != 1 {
 			return fmt.Errorf("%s: --in-place needs exactly one result per file, got %d", s.path, len(results))
@@ -100,13 +100,13 @@ func editInPlace(code *gojq.Code, env *queryEnv, sources []source, opts options,
 
 		b, err := encodeResult(results[0], s.format, opts.compact, indent)
 		if err != nil {
-			return fmt.Errorf("%s: %v", s.path, err)
+			return fmt.Errorf("%s: %w", s.path, err)
 		}
 		if !codec.IsBinaryFormat(s.format) && !bytes.HasSuffix(b, []byte("\n")) {
 			b = append(b, '\n')
 		}
 		if err := checkRoundTrip(b, s.format, results[0]); err != nil {
-			return fmt.Errorf("%s: %v; file left unchanged", s.path, err)
+			return fmt.Errorf("%s: %w; file left unchanged", s.path, err)
 		}
 		edits = append(edits, edit{target, info.Mode().Perm(), b})
 	}
@@ -124,7 +124,7 @@ func editInPlace(code *gojq.Code, env *queryEnv, sources []source, opts options,
 func checkRoundTrip(b []byte, format codec.EncodingType, v any) error {
 	var back any
 	if err := codec.Unmarshal(b, format, &back); err != nil {
-		return fmt.Errorf("the %s output would not read back: %v", format, err)
+		return fmt.Errorf("the %s output would not read back: %w", format, err)
 	}
 	want, err := json.Marshal(v)
 	if err != nil {
@@ -150,15 +150,15 @@ func writeFileAtomic(target string, mode os.FileMode, data []byte) (err error) {
 	}
 	defer func() {
 		if err != nil {
-			os.Remove(tmp.Name())
+			_ = os.Remove(tmp.Name())
 		}
 	}()
 	if _, err = tmp.Write(data); err != nil {
-		tmp.Close()
+		_ = tmp.Close()
 		return err
 	}
 	if err = tmp.Chmod(mode); err != nil {
-		tmp.Close()
+		_ = tmp.Close()
 		return err
 	}
 	if err = tmp.Close(); err != nil {

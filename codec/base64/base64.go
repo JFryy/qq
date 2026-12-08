@@ -12,7 +12,7 @@ import (
 type Codec struct{}
 
 // Unmarshal decodes base64 data and parses as JSON
-func (c *Codec) Unmarshal(data []byte, v interface{}) error {
+func (c *Codec) Unmarshal(data []byte, v any) error {
 	if v == nil {
 		return errors.New("v cannot be nil")
 	}
@@ -28,7 +28,7 @@ func (c *Codec) Unmarshal(data []byte, v interface{}) error {
 }
 
 // Marshal converts data to JSON and encodes as base64
-func (c *Codec) Marshal(v interface{}) ([]byte, error) {
+func (c *Codec) Marshal(v any) ([]byte, error) {
 	// Marshal to JSON first
 	jsonData, err := json.Marshal(v)
 	if err != nil {

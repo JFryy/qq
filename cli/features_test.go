@@ -97,8 +97,12 @@ func TestSplitArgs(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "a.json")
 	prog := filepath.Join(dir, "prog.jq")
-	os.WriteFile(file, []byte(`{}`), 0o644)
-	os.WriteFile(prog, []byte(`.a`), 0o644)
+	if err := os.WriteFile(file, []byte(`{}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(prog, []byte(`.a`), 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	tests := []struct {
 		name      string
@@ -151,8 +155,12 @@ func TestDecodeInputsMultipleFiles(t *testing.T) {
 	dir := t.TempDir()
 	yamlFile := filepath.Join(dir, "base.yaml")
 	tomlFile := filepath.Join(dir, "prod.toml")
-	os.WriteFile(yamlFile, []byte("a: 1\nb: 1\n"), 0o644)
-	os.WriteFile(tomlFile, []byte("b = 2\n"), 0o644)
+	if err := os.WriteFile(yamlFile, []byte("a: 1\nb: 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(tomlFile, []byte("b = 2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	sources, err := inputSources([]string{yamlFile, tomlFile}, options{inputType: "json"})
 	if err != nil {
@@ -182,7 +190,9 @@ func TestDecodeInputsMultipleFiles(t *testing.T) {
 
 func TestDecodeInputsNamesFailingFile(t *testing.T) {
 	bad := filepath.Join(t.TempDir(), "bad.yaml")
-	os.WriteFile(bad, []byte("x: [\n"), 0o644)
+	if err := os.WriteFile(bad, []byte("x: [\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	sources, _ := inputSources([]string{bad}, options{inputType: "json"})
 	_, err := decodeSource(sources[0], false)
 	if err == nil || !strings.HasPrefix(err.Error(), bad+":") {
@@ -242,8 +252,12 @@ func TestEditInPlace(t *testing.T) {
 	dir := t.TempDir()
 	yamlFile := filepath.Join(dir, "deploy.yaml")
 	jsonFile := filepath.Join(dir, "package.json")
-	os.WriteFile(yamlFile, []byte("spec:\n  replicas: 1\n"), 0o640)
-	os.WriteFile(jsonFile, []byte(`{"version":"1.0.0"}`), 0o600)
+	if err := os.WriteFile(yamlFile, []byte("spec:\n  replicas: 1\n"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(jsonFile, []byte(`{"version":"1.0.0"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	link := filepath.Join(dir, "link.yaml")
 	if err := os.Symlink(yamlFile, link); err != nil {
 		t.Fatal(err)
@@ -318,11 +332,15 @@ func TestEditInPlace(t *testing.T) {
 			t.Errorf("same file as %s: error = %v", other, err)
 		}
 	}
-	os.Remove(hardLink)
+	if err := os.Remove(hardLink); err != nil {
+		t.Fatal(err)
+	}
 
 	// TOML cannot hold an integer above int64; the file must not be rewritten.
 	tomlFile := filepath.Join(dir, "big.toml")
-	os.WriteFile(tomlFile, []byte("x = 1\n"), 0o644)
+	if err := os.WriteFile(tomlFile, []byte("x = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if err := edit(`.x = 9223372036854775808`, options{}, tomlFile); err == nil || !strings.Contains(err.Error(), "file left unchanged") {
 		t.Errorf("lossy toml: error = %v", err)
 	}
@@ -338,7 +356,9 @@ func TestEditInPlace(t *testing.T) {
 		"ns.xml":       "<r xmlns:x=\"u\"><x:a>1</x:a></r>\n",
 	} {
 		path := filepath.Join(dir, name)
-		os.WriteFile(path, []byte(content), 0o644)
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
 		if err := edit(`.`, options{}, path); err == nil || !strings.Contains(err.Error(), "--in-place does not support") {
 			t.Errorf("%s: error = %v", name, err)
 		}

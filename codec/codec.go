@@ -177,7 +177,7 @@ func Unmarshal(input []byte, inputFileType EncodingType, data any) error {
 		return fmt.Errorf("unsupported input file type: %v", inputFileType)
 	}
 	if err := codec.Unmarshal(input, data); err != nil {
-		return fmt.Errorf("error parsing input: %v", err)
+		return fmt.Errorf("error parsing input: %w", err)
 	}
 	return nil
 }
@@ -189,7 +189,7 @@ func Marshal(v any, outputFileType EncodingType) ([]byte, error) {
 	}
 	data, err := codec.Marshal(v)
 	if err != nil {
-		return nil, fmt.Errorf("error marshaling result to %s: %v", outputFileType, err)
+		return nil, fmt.Errorf("error marshaling result to %s: %w", outputFileType, err)
 	}
 	return data, nil
 }

@@ -51,9 +51,9 @@ func (c *Codec) Marshal(v any) ([]byte, error) {
 
 	writer, err := pqarrow.NewFileWriter(schema, &buf, props, arrowProps)
 	if err != nil {
-		return nil, fmt.Errorf("error creating parquet writer: %v", err)
+		return nil, fmt.Errorf("error creating parquet writer: %w", err)
 	}
-	defer writer.Close()
+	defer func() { _ = writer.Close() }()
 
 	builders := make([]array.Builder, len(fields))
 	for i := range fields {
@@ -80,11 +80,11 @@ func (c *Codec) Marshal(v any) ([]byte, error) {
 	defer record.Release()
 
 	if err := writer.Write(record); err != nil {
-		return nil, fmt.Errorf("error writing record to parquet: %v", err)
+		return nil, fmt.Errorf("error writing record to parquet: %w", err)
 	}
 
 	if err := writer.Close(); err != nil {
-		return nil, fmt.Errorf("error closing parquet writer: %v", err)
+		return nil, fmt.Errorf("error closing parquet writer: %w", err)
 	}
 
 	return buf.Bytes(), nil
@@ -95,19 +95,19 @@ func (c *Codec) Unmarshal(input []byte, v any) error {
 
 	parquetFile, err := file.NewParquetReader(reader)
 	if err != nil {
-		return fmt.Errorf("error creating parquet reader: %v", err)
+		return fmt.Errorf("error creating parquet reader: %w", err)
 	}
-	defer parquetFile.Close()
+	defer func() { _ = parquetFile.Close() }()
 
 	fileReader, err := pqarrow.NewFileReader(parquetFile, pqarrow.ArrowReadProperties{}, memory.NewGoAllocator())
 	if err != nil {
-		return fmt.Errorf("error creating arrow file reader: %v", err)
+		return fmt.Errorf("error creating arrow file reader: %w", err)
 	}
 
 	// Read the whole table
 	table, err := fileReader.ReadTable(context.Background())
 	if err != nil {
-		return fmt.Errorf("error reading table: %v", err)
+		return fmt.Errorf("error reading table: %w", err)
 	}
 	defer table.Release()
 
@@ -157,11 +157,11 @@ func (c *Codec) Unmarshal(input []byte, v any) error {
 	// Always use JSON marshaling for consistent type handling
 	jsonData, err := json.Marshal(records)
 	if err != nil {
-		return fmt.Errorf("error marshaling to JSON: %v", err)
+		return fmt.Errorf("error marshaling to JSON: %w", err)
 	}
 
 	if err := json.Unmarshal(jsonData, v); err != nil {
-		return fmt.Errorf("error unmarshaling JSON: %v", err)
+		return fmt.Errorf("error unmarshaling JSON: %w", err)
 	}
 
 	return nil

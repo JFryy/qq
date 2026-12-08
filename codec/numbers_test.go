@@ -1,6 +1,7 @@
 package codec
 
 import (
+	"maps"
 	"testing"
 
 	"github.com/itchyny/gojq"
@@ -48,9 +49,7 @@ func TestMarshalIsDeterministic(t *testing.T) {
 		"beta": []any{map[string]any{"b": 2}},
 	}}
 	flat := map[string]any{}
-	for key, value := range nested {
-		flat[key] = value
-	}
+	maps.Copy(flat, nested)
 	for _, test := range []struct {
 		format EncodingType
 		input  map[string]any

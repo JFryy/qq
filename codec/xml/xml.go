@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"reflect"
@@ -76,13 +77,13 @@ func validateValue(value any, location string) error {
 func (c *Codec) Unmarshal(input []byte, v any) error {
 	mv, err := mxj.NewMapXml(input)
 	if err != nil {
-		return fmt.Errorf("error unmarshaling XML: %v", err)
+		return fmt.Errorf("error unmarshaling XML: %w", err)
 	}
 
 	parsedData := c.parseXMLValues(mv.Old())
 	if keyorder.Recording() {
 		if err := recordKeyOrder(input, parsedData); err != nil {
-			return fmt.Errorf("error recording XML key order: %v", err)
+			return fmt.Errorf("error recording XML key order: %w", err)
 		}
 	}
 
@@ -129,7 +130,7 @@ func recordKeyOrder(input []byte, value any) error {
 	}
 	for {
 		token, err := decoder.Token()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			return nil
 		}
 		if err != nil {

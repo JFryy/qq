@@ -15,25 +15,25 @@ type Codec struct{}
 func (c *Codec) Unmarshal(data []byte, v any) error {
 	dec, err := ocf.NewDecoder(bytes.NewReader(data))
 	if err != nil {
-		return fmt.Errorf("error creating avro decoder: %v", err)
+		return fmt.Errorf("error creating avro decoder: %w", err)
 	}
 
 	var records []map[string]any
 	for dec.HasNext() {
 		var record map[string]any
 		if err := dec.Decode(&record); err != nil {
-			return fmt.Errorf("error decoding avro record: %v", err)
+			return fmt.Errorf("error decoding avro record: %w", err)
 		}
 		records = append(records, record)
 	}
 	if err := dec.Error(); err != nil {
-		return fmt.Errorf("avro decode error: %v", err)
+		return fmt.Errorf("avro decode error: %w", err)
 	}
 
 	// JSON roundtrip normalises numeric types (same approach as parquet codec)
 	jsonData, err := json.Marshal(records)
 	if err != nil {
-		return fmt.Errorf("error marshaling to JSON: %v", err)
+		return fmt.Errorf("error marshaling to JSON: %w", err)
 	}
 	return json.Unmarshal(jsonData, v)
 }
@@ -67,16 +67,16 @@ func (c *Codec) Marshal(v any) ([]byte, error) {
 	var buf bytes.Buffer
 	enc, err := ocf.NewEncoder(schemaStr, &buf)
 	if err != nil {
-		return nil, fmt.Errorf("error creating avro encoder: %v", err)
+		return nil, fmt.Errorf("error creating avro encoder: %w", err)
 	}
 
 	for _, record := range records {
 		if err := enc.Encode(stringifyComplex(record)); err != nil {
-			return nil, fmt.Errorf("error encoding avro record: %v", err)
+			return nil, fmt.Errorf("error encoding avro record: %w", err)
 		}
 	}
 	if err := enc.Flush(); err != nil {
-		return nil, fmt.Errorf("error flushing avro encoder: %v", err)
+		return nil, fmt.Errorf("error flushing avro encoder: %w", err)
 	}
 
 	return buf.Bytes(), nil

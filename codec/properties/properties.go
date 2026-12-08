@@ -15,7 +15,7 @@ import (
 type Codec struct{}
 
 // Unmarshal parses properties file data into the provided interface
-func (c *Codec) Unmarshal(data []byte, v interface{}) error {
+func (c *Codec) Unmarshal(data []byte, v any) error {
 	if v == nil {
 		return errors.New("v cannot be nil")
 	}
@@ -34,7 +34,7 @@ func (c *Codec) Unmarshal(data []byte, v interface{}) error {
 }
 
 // Marshal converts data back to properties file format
-func (c *Codec) Marshal(v interface{}) ([]byte, error) {
+func (c *Codec) Marshal(v any) ([]byte, error) {
 	// Convert to our expected format first
 	data, err := json.Marshal(v)
 	if err != nil {
@@ -99,7 +99,7 @@ func (c *Codec) Parse(content string) (map[string]string, error) {
 		if found {
 			if continuedKey != "" {
 				// This is continuation of a previous value
-				result[continuedKey] = result[continuedKey] + value
+				result[continuedKey] += value
 				continuedKey = ""
 			} else {
 				result[key] = value
@@ -108,7 +108,7 @@ func (c *Codec) Parse(content string) (map[string]string, error) {
 	}
 
 	if err := scanner.Err(); err != nil {
-		return nil, fmt.Errorf("error scanning properties: %v", err)
+		return nil, fmt.Errorf("error scanning properties: %w", err)
 	}
 
 	return result, nil
@@ -176,7 +176,8 @@ func (c *Codec) unescapeString(s string) string {
 	for i := 0; i < len(s); i++ {
 		ch := s[i]
 
-		if escaped {
+		switch {
+		case escaped:
 			switch ch {
 			case 't':
 				result.WriteByte('\t')
@@ -200,9 +201,9 @@ func (c *Codec) unescapeString(s string) string {
 				result.WriteByte(ch)
 			}
 			escaped = false
-		} else if ch == '\\' {
+		case ch == '\\':
 			escaped = true
-		} else {
+		default:
 			result.WriteByte(ch)
 		}
 	}

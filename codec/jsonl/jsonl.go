@@ -36,13 +36,13 @@ func (c *Codec) Unmarshal(data []byte, v any) error {
 
 		var obj any
 		if err := qqjson.Unmarshal([]byte(line), &obj); err != nil {
-			return fmt.Errorf("error parsing JSON on line %d: %v", lineNum, err)
+			return fmt.Errorf("error parsing JSON on line %d: %w", lineNum, err)
 		}
 		result = append(result, obj)
 	}
 
 	if err := scanner.Err(); err != nil {
-		return fmt.Errorf("error reading JSONL: %v", err)
+		return fmt.Errorf("error reading JSONL: %w", err)
 	}
 
 	// A JSON round trip would turn integers back into float64.
@@ -75,7 +75,7 @@ func (c *Codec) Marshal(v any) ([]byte, error) {
 	for i, item := range items {
 		lineData, err := qqjson.MarshalCompact(item)
 		if err != nil {
-			return nil, fmt.Errorf("error marshaling item %d: %v", i, err)
+			return nil, fmt.Errorf("error marshaling item %d: %w", i, err)
 		}
 		buf.Write(lineData)
 		buf.WriteByte('\n')

@@ -86,11 +86,11 @@ func TestExecuteQuery_WithSlurp(t *testing.T) {
 
 	exitCode := runToStdout(t, "length", data, codec.JSON, false, false)
 
-	w.Close()
+	_ = w.Close()
 	os.Stdout = old
 
 	var buf bytes.Buffer
-	io.Copy(&buf, r)
+	_, _ = io.Copy(&buf, r)
 	output := strings.TrimSpace(buf.String())
 
 	if exitCode != 0 {
@@ -110,11 +110,11 @@ func TestExecuteQuery_ExitStatus_True(t *testing.T) {
 
 	exitCode := runToStdout(t, ".", true, codec.JSON, false, true)
 
-	w.Close()
+	_ = w.Close()
 	os.Stdout = old
 
 	var buf bytes.Buffer
-	io.Copy(&buf, r)
+	_, _ = io.Copy(&buf, r)
 
 	if exitCode != 0 {
 		t.Errorf("expected exit code 0 for true value, got %d", exitCode)
@@ -129,11 +129,11 @@ func TestExecuteQuery_ExitStatus_False(t *testing.T) {
 
 	exitCode := runToStdout(t, ".", false, codec.JSON, false, true)
 
-	w.Close()
+	_ = w.Close()
 	os.Stdout = old
 
 	var buf bytes.Buffer
-	io.Copy(&buf, r)
+	_, _ = io.Copy(&buf, r)
 
 	if exitCode != 1 {
 		t.Errorf("expected exit code 1 for false value, got %d", exitCode)
@@ -150,11 +150,11 @@ func TestExecuteQuery_ExitStatus_Null(t *testing.T) {
 	data := map[string]any{}
 	exitCode := runToStdout(t, ".nonexistent", data, codec.JSON, false, true)
 
-	w.Close()
+	_ = w.Close()
 	os.Stdout = old
 
 	var buf bytes.Buffer
-	io.Copy(&buf, r)
+	_, _ = io.Copy(&buf, r)
 
 	if exitCode != 1 {
 		t.Errorf("expected exit code 1 for null value, got %d", exitCode)
@@ -169,11 +169,11 @@ func TestExecuteQuery_ExitStatus_NoOutput(t *testing.T) {
 
 	exitCode := runToStdout(t, "select(. > 10)", 5, codec.JSON, false, true)
 
-	w.Close()
+	_ = w.Close()
 	os.Stdout = old
 
 	var buf bytes.Buffer
-	io.Copy(&buf, r)
+	_, _ = io.Copy(&buf, r)
 
 	if exitCode != 4 {
 		t.Errorf("expected exit code 4 for no output, got %d", exitCode)

@@ -104,11 +104,12 @@ func insertBlock(out map[string]any, block *hclsyntax.Block, content map[string]
 }
 
 func blockPath(block *hclsyntax.Block) string {
-	path := block.Type
+	var path strings.Builder
+	path.WriteString(block.Type)
 	for _, label := range block.Labels {
-		path += fmt.Sprintf(" %q", label)
+		fmt.Fprintf(&path, " %q", label)
 	}
-	return path
+	return path.String()
 }
 
 func (d *decoder) value(expr hclsyntax.Expression) (any, error) {
