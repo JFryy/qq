@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"bytes"
-	"io"
 	"os"
 	"strings"
 	"testing"
@@ -45,8 +43,10 @@ func TestIsFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer os.Remove(tmpfile.Name())
-	tmpfile.Close()
+	defer func() { _ = os.Remove(tmpfile.Name()) }()
+	if err := tmpfile.Close(); err != nil {
+		t.Fatal(err)
+	}
 
 	tests := []struct {
 		name     string
@@ -79,8 +79,8 @@ func TestIsTerminal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer r.Close()
-	defer w.Close()
+	defer func() { _ = r.Close() }()
+	defer func() { _ = w.Close() }()
 
 	if isTerminal(w) {
 		t.Error("Pipe should not be detected as terminal")
@@ -235,38 +235,18 @@ func TestOutputFlagDescribesFormat(t *testing.T) {
 
 func TestVersionFlag(t *testing.T) {
 	cmd := CreateRootCmd()
-	cmd.SetArgs([]string{"--version"})
-
-	// Capture output
-	old := os.Stdout
-	r, w, _ := os.Pipe()
-	os.Stdout = w
-
-	// Run command in goroutine and capture exit
-	done := make(chan bool)
-	go func() {
-		defer func() {
-			if r := recover(); r != nil {
-				// Command might call os.Exit, which we can't easily test
-				done <- true
-			}
-		}()
-		cmd.Execute()
-		done <- true
-	}()
-
-	w.Close()
-	os.Stdout = old
-
-	var buf bytes.Buffer
-	io.Copy(&buf, r)
-	output := buf.String()
-
-	<-done
-
-	// Version output should contain "qq version"
-	if !strings.Contains(output, "qq version") && output != "" {
-		t.Logf("Version output: %q", output)
+	f := cmd.Flags().Lookup("version")
+	if f == nil {
+		t.Fatal("expected --version flag to be registered")
+	}
+	if f.Shorthand != "v" {
+		t.Errorf("expected --version shorthand to be 'v', got %q", f.Shorthand)
+	}
+	if err := cmd.ParseFlags([]string{"--version"}); err != nil {
+		t.Fatalf("ParseFlags(--version) failed: %v", err)
+	}
+	if v := resolveVersion(); v == "" {
+		t.Error("expected non-empty version from resolveVersion()")
 	}
 }
 

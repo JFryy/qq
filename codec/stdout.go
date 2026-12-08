@@ -55,7 +55,7 @@ func PrettyFormat(s string, fileType EncodingType, raw bool, monochrome bool) (s
 
 	iterator, err := lexer.Tokenise(nil, s)
 	if err != nil {
-		return "", fmt.Errorf("error tokenizing input: %v", err)
+		return "", fmt.Errorf("error tokenizing input: %w", err)
 	}
 
 	return colorizeTokens(iterator), nil

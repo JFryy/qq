@@ -78,7 +78,7 @@ func templateTokens(value string) (hclwrite.Tokens, error) {
 	source := []byte(value)
 	expression, diagnostics := hclsyntax.ParseTemplate(source, "template", hcl.InitialPos)
 	if diagnostics.HasErrors() {
-		return nil, fmt.Errorf("invalid HCL template: %s", diagnostics)
+		return nil, fmt.Errorf("invalid HCL template: %w", diagnostics)
 	}
 	if wrapped, ok := expression.(*hclsyntax.TemplateWrapExpr); ok {
 		return parsedExpressionTokens(wrapped.Wrapped.Range().SliceBytes(source))
@@ -86,13 +86,13 @@ func templateTokens(value string) (hclwrite.Tokens, error) {
 	if literal, ok := expression.(*hclsyntax.TemplateExpr); ok && literal.IsStringLiteral() {
 		value, diagnostics := literal.Value(nil)
 		if diagnostics.HasErrors() {
-			return nil, fmt.Errorf("invalid template literal: %s", diagnostics)
+			return nil, fmt.Errorf("invalid template literal: %w", diagnostics)
 		}
 		return hclwrite.TokensForValue(value), nil
 	}
 	lexerTokens, diagnostics := hclsyntax.LexTemplate(source, "template", hcl.InitialPos)
 	if diagnostics.HasErrors() {
-		return nil, fmt.Errorf("invalid HCL template: %s", diagnostics)
+		return nil, fmt.Errorf("invalid HCL template: %w", diagnostics)
 	}
 	var quoted bytes.Buffer
 	quoted.WriteByte('"')
@@ -106,11 +106,11 @@ func templateTokens(value string) (hclwrite.Tokens, error) {
 			// Decode escaped introducers before applying quoted-string escaping.
 			literal, diagnostics := hclsyntax.ParseTemplate(token.Bytes, "literal", hcl.InitialPos)
 			if diagnostics.HasErrors() {
-				return nil, fmt.Errorf("invalid template literal: %s", diagnostics)
+				return nil, fmt.Errorf("invalid template literal: %w", diagnostics)
 			}
 			value, diagnostics := literal.Value(nil)
 			if diagnostics.HasErrors() {
-				return nil, fmt.Errorf("invalid template literal: %s", diagnostics)
+				return nil, fmt.Errorf("invalid template literal: %w", diagnostics)
 			}
 			tokens := hclwrite.TokensForValue(cty.StringVal(value.AsString()))
 			quoted.Write(tokens[1 : len(tokens)-1].Bytes())
@@ -133,13 +133,13 @@ func templateTokens(value string) (hclwrite.Tokens, error) {
 // to hclwrite, which otherwise accepts invalid expressions unchecked.
 func parsedExpressionTokens(source []byte) (hclwrite.Tokens, error) {
 	if _, diagnostics := hclsyntax.ParseExpression(source, "expression", hcl.InitialPos); diagnostics.HasErrors() {
-		return nil, fmt.Errorf("invalid HCL expression: %s", diagnostics)
+		return nil, fmt.Errorf("invalid HCL expression: %w", diagnostics)
 	}
 	assignment := append([]byte("value = "), source...)
 	assignment = append(assignment, '\n')
 	file, diagnostics := hclwrite.ParseConfig(assignment, "expression", hcl.InitialPos)
 	if diagnostics.HasErrors() {
-		return nil, fmt.Errorf("invalid HCL expression: %s", diagnostics)
+		return nil, fmt.Errorf("invalid HCL expression: %w", diagnostics)
 	}
 	return file.Body().GetAttribute("value").Expr().BuildTokens(nil), nil
 }

@@ -17,7 +17,7 @@ type Codec struct{}
 func (c *Codec) Unmarshal(input []byte, v any) error {
 	cfg, err := ini.Load(input)
 	if err != nil {
-		return fmt.Errorf("error unmarshaling INI: %v", err)
+		return fmt.Errorf("error unmarshaling INI: %w", err)
 	}
 
 	data := make(map[string]any)
@@ -79,7 +79,7 @@ func (c *Codec) Marshal(v any) ([]byte, error) {
 	var b strings.Builder
 	_, err := cfg.WriteTo(&b)
 	if err != nil {
-		return nil, fmt.Errorf("error writing INI data: %v", err)
+		return nil, fmt.Errorf("error writing INI data: %w", err)
 	}
 	return []byte(b.String()), nil
 }

@@ -12,7 +12,7 @@ import (
 type Codec struct{}
 
 // Unmarshal parses JSONC data by stripping comments and parsing as JSON
-func (c *Codec) Unmarshal(data []byte, v interface{}) error {
+func (c *Codec) Unmarshal(data []byte, v any) error {
 	if v == nil {
 		return errors.New("v cannot be nil")
 	}
@@ -25,7 +25,7 @@ func (c *Codec) Unmarshal(data []byte, v interface{}) error {
 }
 
 // Marshal converts data to JSON format (comments are not preserved in output)
-func (c *Codec) Marshal(v interface{}) ([]byte, error) {
+func (c *Codec) Marshal(v any) ([]byte, error) {
 	// JSONC output is just pretty-printed JSON
 	return json.MarshalIndent(v, "", "  ")
 }

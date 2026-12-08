@@ -15,7 +15,7 @@ import (
 type Codec struct{}
 
 // Unmarshal parses environment file data into the provided interface
-func (c *Codec) Unmarshal(data []byte, v interface{}) error {
+func (c *Codec) Unmarshal(data []byte, v any) error {
 	if v == nil {
 		return errors.New("v cannot be nil")
 	}
@@ -34,7 +34,7 @@ func (c *Codec) Unmarshal(data []byte, v interface{}) error {
 }
 
 // Marshal converts data back to environment file format
-func (c *Codec) Marshal(v interface{}) ([]byte, error) {
+func (c *Codec) Marshal(v any) ([]byte, error) {
 	// Convert to our expected format first
 	data, err := json.Marshal(v)
 	if err != nil {
@@ -108,30 +108,30 @@ func (c *Codec) extractValue(input string) string {
 				unquoted := input[1:i]
 				// Handle specific escape sequences only
 				// Use a more careful approach to avoid double-processing
-				result := ""
+				var result strings.Builder
 				for j := 0; j < len(unquoted); j++ {
 					if j < len(unquoted)-1 && unquoted[j] == '\\' {
 						switch unquoted[j+1] {
 						case '"':
-							result += `"`
+							result.WriteByte('"')
 							j++ // skip next char
 						case 'n':
-							result += "\n"
+							result.WriteByte('\n')
 							j++ // skip next char
 						case 't':
-							result += "\t"
+							result.WriteByte('\t')
 							j++ // skip next char
 						case '\\':
-							result += `\`
+							result.WriteByte('\\')
 							j++ // skip next char
 						default:
-							result += string(unquoted[j])
+							result.WriteByte(unquoted[j])
 						}
 					} else {
-						result += string(unquoted[j])
+						result.WriteByte(unquoted[j])
 					}
 				}
-				return result
+				return result.String()
 			}
 		}
 		// No closing quote found, return as is without outer quotes

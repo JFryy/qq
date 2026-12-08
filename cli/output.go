@@ -30,7 +30,7 @@ type printer struct {
 func (p *printer) print(v any) error {
 	b, err := encodeResult(v, p.format, p.compact, p.indent)
 	if err != nil {
-		return fmt.Errorf("Error formatting result: %v", err)
+		return fmt.Errorf("Error formatting result: %w", err)
 	}
 	doc := !(p.raw && isScalar(v))
 	first := p.count == 0
@@ -50,7 +50,7 @@ func (p *printer) print(v any) error {
 	}
 	s, err := codec.PrettyFormat(string(b), p.format, p.raw, p.monochrome)
 	if err != nil {
-		return fmt.Errorf("Error formatting result: %v", err)
+		return fmt.Errorf("Error formatting result: %w", err)
 	}
 	// Encoders may end documents with a newline; raw strings are kept as is.
 	if _, isString := v.(string); !(p.raw && isString) {
@@ -104,7 +104,7 @@ func executeQuery(code *gojq.Code, data any, values []any, emit func(any) error)
 			return nil
 		}
 		if err, ok := v.(error); ok {
-			return fmt.Errorf("Error executing jq expression: %v", err)
+			return fmt.Errorf("Error executing jq expression: %w", err)
 		}
 		if err := emit(v); err != nil {
 			return err

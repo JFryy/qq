@@ -179,7 +179,7 @@ func (s source) wrap(err error) error {
 	if s.path == "" {
 		return err
 	}
-	return fmt.Errorf("%s: %v", s.path, err)
+	return fmt.Errorf("%s: %w", s.path, err)
 }
 
 // inputSources resolves the format of each file: -i if given, otherwise the
@@ -312,7 +312,7 @@ func run(args []string, opts options) int {
 			}
 			env.filename = s.name()
 			executeStreamingQuery(code, env.values, reader, s.format, outputCodec, opts.rawOutput, opts.monochrome)
-			reader.Close()
+			_ = reader.Close()
 		}
 		return 0
 	}
@@ -451,7 +451,7 @@ func slurpInputs(input []byte, inputCodec codec.EncodingType) (any, error) {
 		// JSON can have multiple whitespace-separated values
 		parsed, err := qqjson.UnmarshalAll(input)
 		if err != nil {
-			return nil, fmt.Errorf("error parsing JSON: %v", err)
+			return nil, fmt.Errorf("error parsing JSON: %w", err)
 		}
 		values = append(values, parsed...)
 

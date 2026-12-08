@@ -109,7 +109,7 @@ func newQueryEnv(args []namedArg) (*queryEnv, error) {
 		var v any = a.value
 		if a.json {
 			if err := qqjson.Unmarshal([]byte(a.value), &v); err != nil {
-				return nil, fmt.Errorf("%s %s: invalid JSON value: %v", flag, a.name, err)
+				return nil, fmt.Errorf("%s %s: invalid JSON value: %w", flag, a.name, err)
 			}
 		}
 		named[a.name] = v

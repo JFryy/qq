@@ -2,6 +2,7 @@ package yaml
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"time"
@@ -39,7 +40,7 @@ func (c Codec) Unmarshal(data []byte, v any) error {
 	// Try to decode a second document to check if this is multi-document YAML
 	var secondDoc any
 	err = decoder.Decode(&secondDoc)
-	if err == io.EOF {
+	if errors.Is(err, io.EOF) {
 		// Only one document, return it directly
 		return setInterface(v, firstDoc)
 	}
@@ -54,7 +55,7 @@ func (c Codec) Unmarshal(data []byte, v any) error {
 	for {
 		var doc any
 		err := decoder.Decode(&doc)
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
@@ -75,7 +76,7 @@ func unmarshalRecordingOrder(data []byte, v any) error {
 	for {
 		var node yaml.Node
 		err := decoder.Decode(&node)
-		if err == io.EOF && len(docs) > 0 {
+		if errors.Is(err, io.EOF) && len(docs) > 0 {
 			break
 		}
 		if err != nil {

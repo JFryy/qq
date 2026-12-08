@@ -145,7 +145,7 @@ func (c *Codec) setValueJSON(data map[string]any, key string, value any) error {
 			continue
 		}
 
-		k := strings.Split(part, "[")[0]
+		k, _, _ := strings.Cut(part, "[")
 		index, err := parseArrayIndex(part)
 		if err != nil {
 			return err

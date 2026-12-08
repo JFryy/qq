@@ -26,7 +26,7 @@ func (c *Codec) Marshal(v any) ([]byte, error) {
 	}
 	hclData, err := c.convertMapToHCL(data)
 	if err != nil {
-		return nil, fmt.Errorf("error converting map to HCL: %v", err)
+		return nil, fmt.Errorf("error converting map to HCL: %w", err)
 	}
 
 	return hclData, nil

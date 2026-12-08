@@ -193,7 +193,7 @@ func TestMissingFieldsHandling(t *testing.T) {
 func TestLargeDataSet(t *testing.T) {
 	// Create a larger dataset to test performance and memory handling
 	testData := make([]map[string]any, 1000)
-	for i := 0; i < 1000; i++ {
+	for i := range 1000 {
 		testData[i] = map[string]any{
 			"ID":       i + 1,
 			"Name":     "User" + string(rune(i%26+65)),

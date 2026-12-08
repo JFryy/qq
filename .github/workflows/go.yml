@@ -30,6 +30,11 @@ jobs:
     - name: go vet
       run: go vet ./...
 
+    - name: golangci-lint
+      uses: golangci/golangci-lint-action@v9
+      with:
+        version: v2.15
+
   build:
     runs-on: ubuntu-latest
     steps:
@@ -46,7 +51,7 @@ jobs:
       run: go build -v ./...
 
     - name: Test
-      run: time go test -v ./...
+      run: time go test -race -v ./...
 
     - name: MakeTest
       run: time make test

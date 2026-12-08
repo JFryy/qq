@@ -60,7 +60,7 @@ func newModel(data string) model {
 	t.FocusedStyle.Base = textAreaStyle
 	t.BlurredStyle.Base = textAreaStyle.BorderForeground(lipgloss.Color("#6272A4"))
 	m.textArea = t
-	m.jsonInput = string(data)
+	m.jsonInput = data
 	m.jqOptions = generateJqOptions(m.jsonInput)
 
 	m.runJqFilter()
@@ -220,7 +220,7 @@ func jsonStrToInterface(jsonStr string) (any, error) {
 	var jsonData any
 	err := json.Unmarshal([]byte(jsonStr), &jsonData)
 	if err != nil {
-		return nil, fmt.Errorf("invalid JSON input: %s", err)
+		return nil, fmt.Errorf("invalid JSON input: %w", err)
 	}
 	return jsonData, nil
 }

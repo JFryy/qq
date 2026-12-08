@@ -2,6 +2,7 @@ package codec
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -86,7 +87,7 @@ func streamJSON(reader io.Reader, dataChan chan<- any) error {
 
 	// Parse and emit to channel
 	err := parseStreamToChannel(decoder, []any{}, dataChan)
-	if err != nil && err != io.EOF {
+	if err != nil && !errors.Is(err, io.EOF) {
 		return err
 	}
 
@@ -106,7 +107,7 @@ func streamJSONL(reader io.Reader, dataChan chan<- any) error {
 
 		var obj any
 		if err := qqjson.Unmarshal([]byte(line), &obj); err != nil {
-			return fmt.Errorf("error parsing JSON on line %d: %v", index+1, err)
+			return fmt.Errorf("error parsing JSON on line %d: %w", index+1, err)
 		}
 
 		// Convert and emit each object immediately
@@ -118,7 +119,7 @@ func streamJSONL(reader io.Reader, dataChan chan<- any) error {
 	}
 
 	if err := scanner.Err(); err != nil {
-		return fmt.Errorf("error reading JSONL: %v", err)
+		return fmt.Errorf("error reading JSONL: %w", err)
 	}
 
 	return nil
@@ -145,7 +146,7 @@ func streamYAML(reader io.Reader, dataChan chan<- any) error {
 			if currentDoc.Len() > 0 {
 				var doc any
 				if err := Unmarshal([]byte(currentDoc.String()), YAML, &doc); err != nil {
-					return fmt.Errorf("error parsing YAML document %d: %v", docIndex, err)
+					return fmt.Errorf("error parsing YAML document %d: %w", docIndex, err)
 				}
 
 				// Convert and emit document immediately
@@ -170,7 +171,7 @@ func streamYAML(reader io.Reader, dataChan chan<- any) error {
 	if currentDoc.Len() > 0 {
 		var doc any
 		if err := Unmarshal([]byte(currentDoc.String()), YAML, &doc); err != nil {
-			return fmt.Errorf("error parsing YAML document %d: %v", docIndex, err)
+			return fmt.Errorf("error parsing YAML document %d: %w", docIndex, err)
 		}
 
 		docStream := convertToStream(doc, []any{docIndex})
@@ -180,7 +181,7 @@ func streamYAML(reader io.Reader, dataChan chan<- any) error {
 	}
 
 	if err := scanner.Err(); err != nil {
-		return fmt.Errorf("error reading YAML: %v", err)
+		return fmt.Errorf("error reading YAML: %w", err)
 	}
 
 	return nil
@@ -204,7 +205,7 @@ func streamLines(reader io.Reader, dataChan chan<- any) error {
 	}
 
 	if err := scanner.Err(); err != nil {
-		return fmt.Errorf("error reading lines: %v", err)
+		return fmt.Errorf("error reading lines: %w", err)
 	}
 
 	return nil
@@ -252,7 +253,7 @@ func streamCSV(reader io.Reader, dataChan chan<- any) error {
 	}
 
 	if err := scanner.Err(); err != nil {
-		return fmt.Errorf("error reading CSV: %v", err)
+		return fmt.Errorf("error reading CSV: %w", err)
 	}
 
 	return nil
@@ -300,7 +301,7 @@ func streamTSV(reader io.Reader, dataChan chan<- any) error {
 	}
 
 	if err := scanner.Err(); err != nil {
-		return fmt.Errorf("error reading TSV: %v", err)
+		return fmt.Errorf("error reading TSV: %w", err)
 	}
 
 	return nil
