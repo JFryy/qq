@@ -235,3 +235,15 @@ func TestCSVRoundTrip(t *testing.T) {
 		t.Errorf("Bool field mismatch: %v", first["BoolField"])
 	}
 }
+
+func TestCSVMarshalNullIsEmptyCell(t *testing.T) {
+	c := Codec{}
+	out, err := c.Marshal([]any{map[string]any{"a": nil, "b": 1}})
+	if err != nil {
+		t.Fatalf("Marshal failed: %v", err)
+	}
+	want := "a,b\n,1\n"
+	if string(out) != want {
+		t.Errorf("Marshal() = %q, want %q", out, want)
+	}
+}

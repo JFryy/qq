@@ -69,7 +69,7 @@ func (c *Codec) Marshal(v any) ([]byte, error) {
 		recordMap := rv.Index(i).Interface().(map[string]any)
 		row := make([]string, len(headers))
 		for j, header := range headers {
-			if value, ok := recordMap[header]; ok {
+			if value, ok := recordMap[header]; ok && value != nil {
 				row[j] = fmt.Sprintf("%v", value)
 			} else {
 				row[j] = ""
