@@ -235,3 +235,42 @@ func TestCSVRoundTrip(t *testing.T) {
 		t.Errorf("Bool field mismatch: %v", first["BoolField"])
 	}
 }
+
+// A single-column record whose only value is empty must survive a round trip.
+// The csv writer emits it as a blank line, and the reader skips blank lines,
+// so the row disappears (#67 lists the dropped values this issue is about).
+func TestCSVEmptySingleColumnRoundTrip(t *testing.T) {
+	var c Codec
+	input := []any{
+		map[string]any{"a": ""},
+		map[string]any{"a": "x"},
+		map[string]any{"a": ""},
+	}
+
+	encoded, err := c.Marshal(input)
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+
+	var decoded any
+	if err := c.Unmarshal(encoded, &decoded); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+
+	rows, ok := decoded.([]any)
+	if !ok {
+		t.Fatalf("decoded %T, want []any", decoded)
+	}
+	if len(rows) != len(input) {
+		t.Fatalf("got %d rows, want %d (encoded as %q)", len(rows), len(input), encoded)
+	}
+	for i, row := range rows {
+		record, ok := row.(map[string]any)
+		if !ok {
+			t.Fatalf("row %d is %T, want map[string]any", i, row)
+		}
+		if got, want := record["a"], input[i].(map[string]any)["a"]; got != want {
+			t.Errorf("row %d: got %v, want %v", i, got, want)
+		}
+	}
+}

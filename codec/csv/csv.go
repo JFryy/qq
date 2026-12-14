@@ -86,7 +86,7 @@ func (c *Codec) Marshal(v any) ([]byte, error) {
 		return nil, fmt.Errorf("error flushing CSV writer: %w", err)
 	}
 
-	return buf.Bytes(), nil
+	return util.QuoteEmptySingleFieldLines(buf.Bytes(), w.UseCRLF), nil
 }
 
 func (c *Codec) Unmarshal(input []byte, v any) error {

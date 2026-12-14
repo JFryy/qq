@@ -202,3 +202,29 @@ func TestTSVRoundTrip(t *testing.T) {
 		t.Errorf("Bool field mismatch: %v", first["BoolField"])
 	}
 }
+
+func TestTSVEmptySingleColumnRoundTrip(t *testing.T) {
+	var c Codec
+	input := []any{
+		map[string]any{"a": ""},
+		map[string]any{"a": "x"},
+	}
+
+	encoded, err := c.Marshal(input)
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+
+	var decoded any
+	if err := c.Unmarshal(encoded, &decoded); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+
+	rows, ok := decoded.([]any)
+	if !ok {
+		t.Fatalf("decoded %T, want []any", decoded)
+	}
+	if len(rows) != len(input) {
+		t.Fatalf("got %d rows, want %d (encoded as %q)", len(rows), len(input), encoded)
+	}
+}
