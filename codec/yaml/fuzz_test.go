@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/JFryy/qq/codec/keyorder"
@@ -97,11 +98,7 @@ func hasNonFinite(v any) bool {
 			}
 		}
 	case []any:
-		for _, e := range x {
-			if hasNonFinite(e) {
-				return true
-			}
-		}
+		return slices.ContainsFunc(x, hasNonFinite)
 	}
 	return false
 }
