@@ -69,7 +69,7 @@ func TestInteractiveConfig(t *testing.T) {
 }
 
 func TestInteractiveMixedRows(t *testing.T) {
-	for _, format := range []codec.EncodingType{codec.CSV, codec.TSV} {
+	for _, format := range []codec.EncodingType{codec.CSV, codec.TSV, codec.PARQUET} {
 		var out bytes.Buffer
 		p := printer{w: &out, format: format, monochrome: true}
 		err := p.printInteractive([]any{map[string]any{"a": 1}, nil})

@@ -58,9 +58,9 @@ func interactiveConfig(query string, src source, input any, env *queryEnv, outpu
 	}
 }
 
-// CSV and TSV check only the first row before asserting the type of all rows.
+// These encoders check only the first row before asserting the type of all rows.
 func (p *printer) printInteractive(value any) error {
-	if p.format == codec.CSV || p.format == codec.TSV {
+	if p.format == codec.CSV || p.format == codec.TSV || p.format == codec.PARQUET {
 		if rows, ok := value.([]any); ok {
 			for i, row := range rows {
 				if _, ok := row.(map[string]any); !ok {

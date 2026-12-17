@@ -27,6 +27,16 @@ func testConfig(query string, input any) Config {
 			return q.RunWithContext(ctx, input), nil
 		},
 		Printer: func(w io.Writer, format codec.EncodingType) func(any) error {
+			if codec.IsBinaryFormat(format) {
+				return func(v any) error {
+					data, err := codec.Marshal(v, format)
+					if err != nil {
+						return err
+					}
+					_, err = w.Write(data)
+					return err
+				}
+			}
 			return json.NewEncoder(w).Encode
 		},
 	}
@@ -185,6 +195,9 @@ func TestCompletionAtCursor(t *testing.T) {
 		{".items[]\n| .na", " | length", ".items[]\n| .name | length"},
 		{".items.", "", ".items[]"},
 		{".items | .", "", ".items | .[]"},
+		{"[[1,2]] | map(.", ")", "[[1,2]] | map(.[])"},
+		{"[[1,2]] | map( .", " )", "[[1,2]] | map( .[] )"},
+		{".items | select(.", ")", ".items | select(.[])"},
 		{"$na", "", "$name"},
 		{".items | leng", "", ".items | length"},
 	} {
@@ -356,6 +369,18 @@ func TestEditorKeysAndLayout(t *testing.T) {
 	m.Update(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
 	if !m.execute {
 		t.Fatal("Ctrl+C should run a valid query")
+	}
+}
+
+func TestBinaryPreviewValidatesOutput(t *testing.T) {
+	config := testConfig("1", nil)
+	config.Format = codec.PARQUET
+	if got := preview(t.Context(), config); got.err == nil || !strings.Contains(got.err.Error(), "parquet") || got.status != "" {
+		t.Fatalf("expected a Parquet encoding error, got %+v", got)
+	}
+	config.Query = `[{"id":1}]`
+	if got := preview(t.Context(), config); got.err != nil || got.format != codec.JSON || got.text != config.Query {
+		t.Fatalf("expected a JSON preview of valid Parquet output, got %+v", got)
 	}
 }
 

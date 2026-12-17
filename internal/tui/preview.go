@@ -115,7 +115,9 @@ func preview(ctx context.Context, config Config) previewMsg {
 		return previewMsg{err: err}
 	}
 	format := config.Format
+	var validate func(any) error
 	if codec.IsBinaryFormat(format) {
+		validate = config.Printer(io.Discard, format)
 		format = codec.JSON
 	}
 	var buf bytes.Buffer
@@ -140,6 +142,11 @@ func preview(ctx context.Context, config Config) previewMsg {
 		}
 		if v != nil {
 			empty = false
+		}
+		if validate != nil {
+			if err := validate(v); err != nil {
+				return previewMsg{err: err}
+			}
 		}
 		if err := printValue(v); err != nil {
 			return previewMsg{err: err}

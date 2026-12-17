@@ -33,11 +33,16 @@ type lspItem struct {
 }
 
 func startLSP() *languageServer {
+	s := &languageServer{gate: make(chan struct{}, 1)}
+	s.connect()
+	return s
+}
+
+func (s *languageServer) connect() {
 	client, server := net.Pipe()
-	s := &languageServer{
-		conn: client, reader: bufio.NewReader(client),
-		gate: make(chan struct{}, 1), done: make(chan error, 1),
-	}
+	done := make(chan error, 1)
+	s.conn, s.reader = client, bufio.NewReader(client)
+	s.done, s.version = done, 0
 	go func() {
 		defer server.Close()
 		status, err := lsp.Run(lsp.Env{
@@ -47,16 +52,21 @@ func startLSP() *languageServer {
 		if status != 0 && err == nil {
 			err = fmt.Errorf("jq-lsp exited with status %d", status)
 		}
-		s.done <- err
+		done <- err
 	}()
-	return s
 }
 
 func (s *languageServer) close() error {
+	s.gate <- struct{}{}
+	defer func() { <-s.gate }()
+	if s.conn == nil {
+		return nil
+	}
 	// EOF stops jq-lsp even if it is waiting for another document change.
 	if err := s.conn.Close(); err != nil {
 		return err
 	}
+	s.conn = nil
 	select {
 	case err := <-s.done:
 		return err
@@ -78,7 +88,20 @@ func (s *languageServer) lookup(ctx context.Context, method, query string, pos i
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if s.conn == nil {
+		return net.ErrClosed
+	}
 	deadline, _ := ctx.Deadline()
+	err := s.request(deadline, method, query, pos, result)
+	if err != nil {
+		// An interrupted exchange can leave jq-lsp blocked writing the previous reply.
+		_ = s.conn.Close()
+		s.connect()
+	}
+	return err
+}
+
+func (s *languageServer) request(deadline time.Time, method, query string, pos int, result any) error {
 	if err := s.conn.SetDeadline(deadline); err != nil {
 		return err
 	}

@@ -133,7 +133,8 @@ func (m *model) accept() error {
 	prefix := query[:m.menu.start]
 	if item.text == "[]" {
 		parent := strings.TrimSpace(strings.TrimSuffix(prefix, "."))
-		if parent != "" && !strings.HasSuffix(parent, "|") {
+		// Keep the identity in .[] and map(.[]), but drop the separator in .items[].
+		if parent != "" && !strings.HasSuffix(parent, "|") && !strings.HasSuffix(parent, "(") {
 			prefix = strings.TrimSuffix(prefix, ".")
 		}
 	}
