@@ -9,7 +9,7 @@
 
 `qq` is a multi-format transcoder and query tool powered by `jq` syntax. It lets you query and convert between configuration and data formats without needing separate tools for each one.
 
-![Demo GIF](docs/demo.gif)
+![Using qq's interactive editor to find deployments short on replicas and export the results as CSV](docs/demo.webp)
 
 Supported formats (read/write): `.json`, `.yaml`/`.yml`, `.toml`, `.xml`, `.hcl`/`.tf`, `.csv`, `.tsv`, `.ini`, `.properties`, `.gron`, `.jsonl`/`.ndjson`/`.jsonlines`, `.jsonc`, `.parquet`, `.msgpack`/`.mpk`, `.cbor`, `.avro`, `.base64`/`.b64`, `.env`
 
@@ -114,6 +114,15 @@ qq --completion zsh > "${fpath[1]}/_qq"
 qq --no-auto-convert -i csv '.' data.csv
 ```
 
+## Interactive mode
+
+Run `qq -I deployment.yaml` to edit a jq query with the source and live results side by side. While a query is incomplete, the editor keeps the last successful preview visible.
+
+- Press `Tab` to complete field names or jq functions, `Enter` to accept a suggestion, and `F1` for function help.
+- Use `Ctrl+W` to switch which pane scrolls with `PgUp` and `PgDn`, or scroll either pane with the mouse.
+- Press `Ctrl+O` to change the output format for both the preview and the final result.
+- With menus closed, press `Esc` or `Ctrl+C` to run the query and write the result to stdout.
+
 ## Git
 
 You can also use it for cleaner diffing of configuration files by adding to your `git/config` file a snippet such as
@@ -159,7 +168,7 @@ From [AUR](https://aur.archlinux.org/packages/qq-git) (ArchLinux):
 yay qq-git
 ```
 
-From source (requires `go` `>=1.22.4`)
+From source (requires Go 1.26 or later)
 ```shell
 make install
 ```
@@ -198,6 +207,7 @@ This tool would not be possible without the following projects, this project is 
 Nevertheless, I hope this project can be useful to others, and I hope to contribute back to the community with this project.
 
 * [gojq](https://github.com/itchyny/gojq): `gojq` is a pure Go implementation of jq. It is used to power the query engine of qq.
+* [jq-lsp](https://github.com/wader/jq-lsp) provides jq function completion and inline documentation in the interactive editor.
 * [fq](https://github.com/wader/fq) : fq is a `jq` like tool for querying a wide array of binary formats.
 * [jq](https://github.com/jqlang/jq): `jq` is a lightweight and flexible command-line JSON processor.
 * [gron](https://github.com/tomnomnom/gron): gron transforms JSON into discrete assignments that are easy to grep.

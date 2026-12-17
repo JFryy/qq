@@ -213,6 +213,10 @@ func decodeSource(s source, preserveKeyOrder bool) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	return s.decode(b, preserveKeyOrder)
+}
+
+func (s source) decode(b []byte, preserveKeyOrder bool) (any, error) {
 	if preserveKeyOrder {
 		keyorder.Enable()
 	}
@@ -342,38 +346,36 @@ func run(args []string, opts options) int {
 	}
 
 	if opts.interactive {
-		var value any
-		if !opts.nullInput {
-			value, err = decodeSource(sources[0], false)
-			if err != nil {
-				fmt.Println(err)
-				return 1
-			}
-		}
-		jsonBytes, err := codec.Marshal(value, codec.JSON)
+		value, original, err := interactiveInput(sources[0], opts.nullInput)
 		if err != nil {
-			fmt.Println("Error preparing TUI buffer:", err)
+			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}
-		queryExpr, ok, err := tui.Interact(string(jsonBytes))
+		env.filename = sources[0].name()
+		config := interactiveConfig(expression, sources[0], value, env, *p)
+		config.SourceText = original
+		if opts.nullInput {
+			config.Source = "null input"
+		}
+		queryExpr, format, ok, err := tui.Interact(config)
 		if err != nil {
-			fmt.Println(err)
+			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}
 		// Status messages go to stderr so stdout holds only the query result.
 		if !ok {
-			fmt.Fprintln(os.Stderr, "\033[33mExited without executing query\033[0m")
+			fmt.Fprintln(os.Stderr, "Exited without executing query")
 			return 0
 		}
 		code, err = env.compile(queryExpr)
 		if err != nil {
-			fmt.Printf("Error parsing selected jq expression: %v\n", err)
+			fmt.Fprintf(os.Stderr, "Error parsing selected jq expression: %v\n", err)
 			return 1
 		}
-		fmt.Fprintf(os.Stderr, "\033[36m# Query: %s\033[0m\n", queryExpr)
-		env.filename = sources[0].name()
-		if err := executeQuery(code, value, env.values, p.print); err != nil {
-			fmt.Println(err)
+		fmt.Fprintf(os.Stderr, "# Query: %s\n", queryExpr)
+		p.format = format
+		if err := executeQuery(code, value, env.values, p.printInteractive); err != nil {
+			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}
 		return status()

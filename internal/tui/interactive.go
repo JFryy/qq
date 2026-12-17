@@ -1,332 +1,210 @@
 package tui
 
 import (
+	"context"
 	"fmt"
+	"os"
 	"strings"
+	"time"
 
-	"github.com/goccy/go-json"
-
+	"charm.land/bubbles/v2/textarea"
+	"charm.land/bubbles/v2/viewport"
+	tea "charm.land/bubbletea/v2"
 	"github.com/JFryy/qq/codec"
-	"github.com/charmbracelet/bubbles/textarea"
-	"github.com/charmbracelet/bubbles/viewport"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/itchyny/gojq"
 )
 
-var (
-	// Enhanced color scheme
-	cursorStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("#FFFF00")).Background(lipgloss.Color("#FF6B9D")).Bold(true)
-	previewStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("#FFD700")).Background(lipgloss.Color("#2D2D2D")).Italic(true).Padding(0, 1)
-	outputStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("#50FA7B"))
-	headerStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("#8BE9FD")).Bold(true).Underline(true)
-	legendStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("#6272A4")).Italic(true)
-	borderStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("#44475A"))
-	textAreaStyle = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("#FF6B9D")).Padding(0, 1)
-)
-
 type model struct {
-	textArea       textarea.Model
-	jsonInput      string
-	jqOutput       string
-	lastOutput     string
-	currentIndex   int
-	showingPreview bool
-	jqOptions      []string
-	suggestedValue string
-	jsonObj        any
-	viewport       viewport.Model
-	gracefulExit   bool
+	ctx           context.Context
+	config        Config
+	editor        textarea.Model
+	source        viewport.Model
+	results       viewport.Model
+	scrollSource  bool
+	width, height int
+
+	menu             menu
+	hint             string
+	completionID     int
+	cancelCompletion context.CancelFunc
+
+	preview, lastUseful       previewMsg
+	loading, holding, execute bool
+	revision                  int
+	cancelPreview             context.CancelFunc
 }
 
-func newModel(data string) model {
-	m := model{
-		viewport: viewport.New(0, 0),
+func newModel(ctx context.Context, config Config) *model {
+	editor := textarea.New()
+	editor.CharLimit, editor.MaxHeight = 0, 0
+	editor.ShowLineNumbers = false
+	editor.Prompt = ""
+	editor.SetVirtualCursor(false)
+	editor.SetValue(config.Query)
+	editor.Focus()
+	m := &model{
+		ctx: ctx, config: config, editor: editor,
+		width: 80, height: 24, source: viewport.New(), results: viewport.New(),
 	}
-
-	t := textarea.New()
-	t.Cursor.Style = cursorStyle
-	t.Cursor.Blink = true
-	t.Placeholder = "Enter jq filter (try '.' to start)"
-	t.SetValue(".")
-	t.Focus()
-	t.SetWidth(80)
-	t.SetHeight(4)
-	t.CharLimit = 0
-	t.ShowLineNumbers = true
-	t.KeyMap.InsertNewline.SetEnabled(true)
-	// Enhanced textarea styling
-	t.FocusedStyle.CursorLine = lipgloss.NewStyle().Background(lipgloss.Color("#44475A"))
-	t.FocusedStyle.Base = textAreaStyle
-	t.BlurredStyle.Base = textAreaStyle.BorderForeground(lipgloss.Color("#6272A4"))
-	m.textArea = t
-	m.jsonInput = data
-	m.jqOptions = generateJqOptions(m.jsonInput)
-
-	m.runJqFilter()
-	m.jsonObj, _ = jsonStrToInterface(m.jsonInput)
-
+	original := terminalText(strings.TrimSuffix(strings.ReplaceAll(config.SourceText, "\r\n", "\n"), "\n"))
+	if !config.Monochrome && highlightInPane(config.SourceFormat) {
+		m.source.StyleLineFunc = dataStyle(&m.source)
+	}
+	m.source.SetContent(original)
+	m.resizePanes()
 	return m
 }
 
-func generateJqOptions(jsonStr string) []string {
-	var jsonData any
-	err := json.Unmarshal([]byte(jsonStr), &jsonData)
-	if err != nil {
-		return []string{"."}
+func (m *model) Init() tea.Cmd {
+	return m.schedulePreview(0)
+}
+
+// position translates Bubbles' rune column into a byte offset in the query.
+func (m *model) position() int {
+	lines := strings.Split(m.editor.Value(), "\n")
+	row := m.editor.Line()
+	offset := len(string([]rune(lines[row])[:m.editor.Column()]))
+	for _, line := range lines[:row] {
+		offset += len(line) + 1
 	}
-
-	options := make(map[string]struct{})
-	extractPaths(jsonData, "", options)
-
-	// Convert map to slice
-	return mapToSlice(options)
+	return offset
 }
 
-func mapToSlice(m map[string]struct{}) []string {
-	var result []string
-	for option := range m {
-		result = append(result, option)
-	}
-	return result
-}
-
-func extractPaths(data any, prefix string, options map[string]struct{}) {
-	switch v := data.(type) {
-	case map[string]any:
-		for key, value := range v {
-			newPrefix := prefix + "." + key
-			options[newPrefix] = struct{}{}
-			extractPaths(value, newPrefix, options)
-		}
-	case []any:
-		for i, item := range v {
-			newPrefix := fmt.Sprintf("%s[%d]", prefix, i)
-			options[newPrefix] = struct{}{}
-			extractPaths(item, newPrefix, options)
-		}
-	}
-}
-
-func (m model) Init() tea.Cmd {
-	return tea.EnterAltScreen
-}
-
-func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	defer m.resizePanes()
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		// Calculate dynamic header height based on actual content
-		headerLines := 4 // Header title + newline + border + 2 newlines
-		textAreaLines := m.textArea.Height()
-		legendLines := 5 // 2 newlines + legend + newline + border + 2 newlines
-		previewLines := 0
-		if m.showingPreview && m.suggestedValue != "" {
-			previewLines = 2 // newline + preview
-		}
-
-		headerHeight := headerLines + textAreaLines + legendLines + previewLines
-		availableHeight := max(msg.Height-headerHeight,
-			// Minimum viewport height
-			3)
-
-		m.viewport.Width = msg.Width
-		m.viewport.Height = availableHeight
-		m.textArea.SetWidth(msg.Width - 4)
-		m.updateViewportContent()
+		m.width, m.height = max(1, msg.Width), max(1, msg.Height)
+		m.editor.SetWidth(max(8, m.width-9))
 		return m, nil
-
-	case tea.KeyMsg:
-		switch {
-		case msg.String() == "ctrl+c" || msg.String() == "esc":
-			// Try to run current query if it's valid, otherwise just exit
-			if m.isValidQuery() {
-				m.gracefulExit = true
-				m.jsonObj, _ = jsonStrToInterface(m.jsonInput)
+	case previewMsg:
+		return m, m.updatePreview(msg)
+	case tea.MouseClickMsg:
+		return m, m.click(msg.Mouse())
+	case tea.MouseWheelMsg:
+		m.wheel(msg.Mouse())
+		return m, nil
+	case tea.MouseMsg:
+		return m, nil
+	case completionMsg:
+		if msg.id == m.completionID {
+			m.cancelCompletion = nil
+			m.menu = msg.menu
+			if msg.err != nil {
+				m.hint = "Completion: " + msg.err.Error()
+			} else if msg.menu.notice != "" {
+				m.hint = msg.menu.notice
+			} else if len(msg.menu.items) == 0 && msg.menu.help == "" {
+				m.hint = "No matches"
 			}
-			return m, tea.Quit
-
-		// Suggest next jq option
-		case msg.String() == "tab":
-			if len(m.jqOptions) == 0 {
-				return m, nil
-			}
-			if !m.showingPreview {
-				m.showingPreview = true
-				m.currentIndex = 0
-			} else {
-				m.currentIndex = (m.currentIndex + 1) % len(m.jqOptions)
-			}
-			m.suggestedValue = m.jqOptions[m.currentIndex]
-			return m, nil
-
-		case msg.String() == "enter":
-			if m.showingPreview {
-				m.textArea.SetValue(m.suggestedValue)
-				m.showingPreview = false
-				m.suggestedValue = ""
-				m.runJqFilter()
-				return m, nil
-			}
-
-		case msg.String() == "up":
-			m.viewport.ScrollUp(1)
-			return m, nil
-
-		case msg.String() == "down":
-			m.viewport.ScrollDown(1)
-			return m, nil
-
-		case msg.String() == "pageup":
-			m.viewport.PageUp()
-			return m, nil
-		case msg.String() == "pagedown":
-			m.viewport.PageDown()
-			return m, nil
-
-		default:
-			if m.showingPreview {
-				m.showingPreview = false
-				m.suggestedValue = ""
-				return m, nil
-			}
+		}
+		return m, nil
+	case tea.KeyPressMsg:
+		if cmd, handled := m.key(msg.String()); handled {
+			return m, cmd
 		}
 	}
-
-	// Handle character input and blinking
-	cmd := m.updateInputs(msg)
-
-	// Evaluate jq filter on input change
-	m.runJqFilter()
-
+	before, row, col := m.editor.Value(), m.editor.Line(), m.editor.Column()
+	var cmd tea.Cmd
+	m.editor, cmd = m.editor.Update(msg)
+	if after := m.editor.Value(); after != before {
+		return m, tea.Batch(cmd, m.refreshMenu(before, after), m.schedulePreview(100*time.Millisecond))
+	}
+	if m.editor.Line() != row || m.editor.Column() != col {
+		m.dismiss()
+	}
 	return m, cmd
 }
 
-func (m *model) updateInputs(msg tea.Msg) tea.Cmd {
-	var cmd tea.Cmd
-	m.textArea, cmd = m.textArea.Update(msg)
-	return cmd
-}
-
-func (m model) isValidQuery() bool {
-	query := strings.TrimSpace(m.textArea.Value())
-	if query == "" {
-		return false
+func (m *model) key(key string) (tea.Cmd, bool) {
+	pane := &m.results
+	if m.scrollSource {
+		pane = &m.source
 	}
-	_, err := gojq.Parse(query)
-	return err == nil
-}
-
-func jsonStrToInterface(jsonStr string) (any, error) {
-	var jsonData any
-	err := json.Unmarshal([]byte(jsonStr), &jsonData)
-	if err != nil {
-		return nil, fmt.Errorf("invalid JSON input: %w", err)
-	}
-	return jsonData, nil
-}
-
-func (m *model) runJqFilter() {
-	query, err := gojq.Parse(m.textArea.Value())
-	if err != nil {
-		m.jqOutput = fmt.Sprintf("Invalid jq query: %s\n\nLast valid output:\n%s", err, m.lastOutput)
-		m.updateViewportContent()
-		return
-	}
-
-	var jsonData any
-	err = json.Unmarshal([]byte(m.jsonInput), &jsonData)
-	if err != nil {
-		m.jqOutput = fmt.Sprintf("Invalid JSON input: %s\n\nLast valid output:\n%s", err, m.lastOutput)
-		m.updateViewportContent()
-		return
-	}
-
-	iter := query.Run(jsonData)
-	var result []string
-	isNull := true
-	for {
-		v, ok := iter.Next()
-		if !ok {
-			break
+	if m.menu.help != "" {
+		m.menu.help = ""
+		if key == "f1" || key == "esc" || key == "ctrl+c" {
+			return nil, true
 		}
-		if err, ok := v.(error); ok {
-			m.jqOutput = fmt.Sprintf("Error executing jq query: %s\n\nLast valid output:\n%s", err, m.lastOutput)
-			m.updateViewportContent()
-			return
+	}
+	switch key {
+	case "f1":
+		if len(m.menu.items) > 0 && m.menu.items[m.menu.index].docs != "" {
+			m.menu.help = m.menu.items[m.menu.index].docs
+			return nil, true
 		}
-		output, err := json.MarshalIndent(v, "", "  ")
+		return m.lookup(true), true
+	case "ctrl+w":
+		m.scrollSource = !m.scrollSource
+		return nil, true
+	case "esc", "ctrl+c":
+		if len(m.menu.items) > 0 || m.cancelCompletion != nil {
+			m.dismiss()
+			return nil, true
+		}
+		q := strings.TrimSpace(m.editor.Value())
+		_, err := gojq.Parse(q)
+		m.execute = q != "" && err == nil
+		return tea.Quit, true
+	case "ctrl+o":
+		open := m.menu.formats
+		m.dismiss()
+		if !open {
+			m.menu = formatMenu(m.config.Format)
+		}
+		return nil, true
+	case "pgup":
+		pane.PageUp()
+		return nil, true
+	case "pgdown":
+		pane.PageDown()
+		return nil, true
+	case "alt+left":
+		pane.ScrollLeft(8)
+		return nil, true
+	case "alt+right":
+		pane.ScrollRight(8)
+		return nil, true
+	}
+	n := len(m.menu.items)
+	if n == 0 {
+		if key == "tab" {
+			return m.complete(), true
+		}
+		return nil, false
+	}
+	switch key {
+	case "tab", "down":
+		m.menu.index = (m.menu.index + 1) % n
+	case "shift+tab", "up":
+		m.menu.index = (m.menu.index + n - 1) % n
+	case "enter":
+		err := m.accept()
+		m.dismiss()
 		if err != nil {
-			m.jqOutput = fmt.Sprintf("Error formatting output: %s\n\nLast valid output:\n%s", err, m.lastOutput)
-			m.updateViewportContent()
-			return
+			m.hint = err.Error()
+			return nil, true
 		}
-		if string(output) != "null" {
-			isNull = false
-			result = append(result, string(output))
+		return m.schedulePreview(0), true
+	default:
+		return nil, m.menu.formats
+	}
+	return nil, true
+}
+
+// Interact keeps the terminal UI off stdout, which belongs to the final query.
+func Interact(config Config) (string, codec.EncodingType, bool, error) {
+	config.server = startLSP()
+	defer func() {
+		if err := config.server.close(); err != nil {
+			fmt.Fprintln(os.Stderr, "Stopping jq-lsp:", err)
 		}
+	}()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m := newModel(ctx, config)
+	if _, err := tea.NewProgram(m, tea.WithOutput(os.Stderr)).Run(); err != nil {
+		return "", config.Format, false, fmt.Errorf("interactive editor: %w", err)
 	}
-
-	if isNull {
-		m.jqOutput = fmt.Sprintf("Query result is null\n\nLast valid output:\n%s", m.lastOutput)
-		m.updateViewportContent()
-		return
-	}
-
-	m.jqOutput = strings.Join(result, "\n")
-	m.lastOutput = m.jqOutput
-	m.updateViewportContent()
-}
-
-func (m *model) updateViewportContent() {
-	prettyOutput, err := codec.PrettyFormat(m.jqOutput, codec.JSON, false, false)
-	if err != nil {
-		m.viewport.SetContent(fmt.Sprintf("Error formatting output: %s", err))
-		return
-	}
-	m.viewport.SetContent(outputStyle.Render(prettyOutput))
-}
-
-func (m model) View() string {
-	var b strings.Builder
-
-	// Header with enhanced styling
-	headerText := "qq Interactive Mode - jq Filter Editor"
-	b.WriteString(headerStyle.Render(headerText))
-	b.WriteString("\n")
-	b.WriteString(borderStyle.Render(strings.Repeat("━", len(headerText)+4)))
-	b.WriteString("\n\n")
-
-	// Text area
-	b.WriteString(m.textArea.View())
-
-	// Preview suggestion with better styling
-	if m.showingPreview && m.suggestedValue != "" {
-		b.WriteString("\n")
-		b.WriteString(previewStyle.Render("Suggestion: " + m.suggestedValue))
-	}
-
-	// Enhanced legend with better formatting
-	b.WriteString("\n\n")
-	legendText := "Tab: autocomplete | Enter: accept/newline | Ctrl+C/Esc: execute & exit | ↑↓: scroll"
-	b.WriteString(legendStyle.Render(legendText))
-	b.WriteString("\n")
-	b.WriteString(borderStyle.Render(strings.Repeat("─", len(legendText))))
-	b.WriteString("\n\n")
-
-	// Output viewport
-	b.WriteString(m.viewport.View())
-
-	return b.String()
-}
-
-// Interact runs the interactive query builder on the JSON document s. It
-// returns the final query and whether the user exited with a valid query to
-// run, or an error if the interface could not run.
-func Interact(s string) (string, bool, error) {
-	m, err := tea.NewProgram(newModel(s), tea.WithAltScreen()).Run()
-	if err != nil {
-		return "", false, fmt.Errorf("error running interactive mode: %w", err)
-	}
-	modelState := m.(model)
-	return modelState.textArea.Value(), modelState.gracefulExit, nil
+	return m.editor.Value(), m.config.Format, m.execute, nil
 }

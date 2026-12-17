@@ -1,0 +1,326 @@
+apiVersion: apps/v1
+kind: DeploymentList
+metadata:
+  cluster: north
+  collectedAt: "2026-12-15T23:59:59Z"
+  resourceVersion: "9183724"
+items:
+  - metadata:
+      name: gateway
+      namespace: edge
+      labels:
+        app.kubernetes.io/name: gateway
+        team: platform
+        release-track: stable
+      annotations:
+        description: Public entry point for the storefront, checkout, catalog, and account APIs. Routes are refreshed whenever the service registry changes.
+    spec:
+      replicas: 6
+      template:
+        spec:
+          containers:
+            - name: proxy
+              image: registry.example.org/edge/gateway:3.8.1
+              ports:
+                - {name: http, containerPort: 8080}
+                - {name: metrics, containerPort: 9090}
+              env:
+                - {name: LOG_LEVEL, value: info}
+                - {name: UPSTREAM_TIMEOUT, value: 5s}
+              resources:
+                requests: {cpu: 250m, memory: 128Mi}
+                limits: {cpu: "1", memory: 512Mi}
+            - name: access-logs
+              image: registry.example.org/platform/log-forwarder:1.6.0
+              resources:
+                requests: {cpu: 25m, memory: 32Mi}
+                limits: {cpu: 100m, memory: 96Mi}
+    status:
+      readyReplicas: 6
+      updatedReplicas: 6
+      lastError: null
+      requestsPerHour: [3210, 2945, 2772, 2516, 2780, 3215, 5174, 7096, 8856, 10172, 11374, 12214,
+                        13745, 13405, 12547, 11738, 10274, 11829, 13224, 12609, 9701, 7560, 5950, 4021]
+  - metadata:
+      name: storefront
+      namespace: shop
+      labels:
+        app.kubernetes.io/name: storefront
+        team: web
+        release-track: stable
+      annotations:
+        description: Renders product and category pages.
+    spec:
+      replicas: 4
+      template:
+        spec:
+          containers:
+            - name: web
+              image: registry.example.org/shop/storefront:8.12.0
+              ports:
+                - {name: http, containerPort: 3000}
+              env:
+                - {name: LOCALE, value: en-GB}
+                - {name: SITE_TITLE, value: "Café North ☕"}
+                - {name: FEATURE_FLAGS, value: ""}
+              resources:
+                requests: {cpu: 200m, memory: 256Mi}
+                limits: {cpu: 750m, memory: 768Mi}
+    status:
+      readyReplicas: 4
+      updatedReplicas: 4
+      lastError: null
+      requestsPerHour: [1201, 1104, 990, 885, 1012, 1174, 2035, 2722, 3432, 3831, 4520, 4700,
+                        5227, 5034, 4573, 4021, 3955, 4221, 5038, 4781, 3792, 2756, 2197, 1654]
+  - metadata:
+      name: catalog
+      namespace: shop
+      labels:
+        app.kubernetes.io/name: catalog
+        team: inventory
+        release-track: canary
+      annotations:
+        description: Serves product details and stock availability.
+        rollout.example.org/ticket: SHOP-142
+    spec:
+      replicas: 5
+      template:
+        spec:
+          containers:
+            - name: api
+              image: registry.example.org/shop/catalog:2.19.0-rc.2
+              ports:
+                - {name: http, containerPort: 8080}
+                - {name: grpc, containerPort: 9091}
+              env:
+                - {name: CACHE_TTL, value: 60s}
+                - {name: ENABLE_SEARCH, value: "true"}
+              resources:
+                requests: {cpu: 500m, memory: 512Mi}
+                limits: {cpu: "2", memory: 1Gi}
+            - name: cache
+              image: registry.example.org/platform/cache:7.4.1
+              ports:
+                - {name: cache, containerPort: 6379}
+              resources:
+                requests: {cpu: 100m, memory: 128Mi}
+                limits: {cpu: 250m, memory: 256Mi}
+    status:
+      readyReplicas: 3
+      updatedReplicas: 2
+      lastError:
+        reason: ReadinessProbeFailed
+        message: |-
+          GET /ready returned 503.
+
+          Waiting for the product cache to finish warming.
+        retryable: true
+      requestsPerHour: [786, 688, 593, 521, 589, 787, 1220, 1655, 2178, 2429, 2711, 2920,
+                        3294, 3201, 2938, 2744, 2522, 2883, 3241, 3041, 2188, 1755, 1297, 984]
+  - metadata:
+      name: checkout
+      namespace: shop
+      labels:
+        app.kubernetes.io/name: checkout
+        team: orders
+        release-track: stable
+      annotations:
+        description: Creates orders from completed shopping carts.
+    spec:
+      replicas: 3
+      template:
+        spec:
+          containers:
+            - name: api
+              image: registry.example.org/shop/checkout:5.2.3
+              ports:
+                - {name: http, containerPort: 8080}
+              env:
+                - {name: CURRENCY, value: GBP}
+                - {name: CART_TTL, value: 30m}
+              resources:
+                requests: {cpu: 250m, memory: 256Mi}
+                limits: {cpu: "1", memory: 1Gi}
+    status:
+      readyReplicas: 3
+      updatedReplicas: 3
+      lastError: null
+      requestsPerHour: [80, 67, 48, 42, 57, 65, 99, 140, 180, 214, 238, 255,
+                        284, 263, 245, 223, 206, 258, 301, 296, 251, 178, 133, 102]
+  - metadata:
+      name: order-worker
+      namespace: shop
+      labels:
+        app.kubernetes.io/name: order-worker
+        team: orders
+        release-track: stable
+    spec:
+      replicas: 2
+      template:
+        spec:
+          containers:
+            - name: worker
+              image: registry.example.org/shop/order-worker:5.2.3
+              args: [process, --queue, orders, --concurrency, "8"]
+              env:
+                - {name: RETRY_LIMIT, value: "3"}
+              resources:
+                requests: {cpu: 100m, memory: 128Mi}
+                limits: {cpu: 500m, memory: 512Mi}
+    status:
+      readyReplicas: 2
+      updatedReplicas: 2
+      lastError: null
+      requestsPerHour: [79, 68, 48, 42, 57, 64, 100, 139, 181, 214, 238, 254,
+                        285, 263, 245, 222, 207, 258, 300, 297, 251, 178, 133, 102]
+  - metadata:
+      name: search
+      namespace: discovery
+      labels:
+        app.kubernetes.io/name: search
+        team: discovery
+        release-track: stable
+      annotations:
+        description: Full-text search for products, brands and categories.
+    spec:
+      replicas: 8
+      template:
+        spec:
+          containers:
+            - name: api
+              image: registry.example.org/discovery/search:4.7.2
+              ports:
+                - {name: grpc, containerPort: 50051}
+              resources:
+                requests: {cpu: "1", memory: 2Gi}
+                limits: {cpu: "4", memory: 4Gi}
+            - name: index-sync
+              image: registry.example.org/discovery/index-sync:1.3.7
+              args: [sync, --interval, 5m]
+              resources:
+                requests: {cpu: 50m, memory: 64Mi}
+                limits: {cpu: 250m, memory: 256Mi}
+    status:
+      readyReplicas: 7
+      updatedReplicas: 8
+      lastError:
+        reason: IndexNotReady
+        message: "Shard 2: waiting for the latest snapshot"
+        retryable: true
+      requestsPerHour: [562, 510, 474, 389, 434, 536, 805, 1109, 1516, 1820, 2055, 2153,
+                        2478, 2320, 2210, 2061, 1894, 2075, 2517, 2231, 1703, 1306, 954, 686]
+  - metadata:
+      name: recommendations
+      namespace: discovery
+      labels:
+        app.kubernetes.io/name: recommendations
+        team: discovery
+        release-track: canary
+    spec:
+      replicas: 2
+      template:
+        spec:
+          containers:
+            - name: model-server
+              image: registry.example.org/discovery/recommendations:0.9.0
+              ports:
+                - {name: http, containerPort: 8088}
+              env:
+                - {name: MODEL_VERSION, value: "2026-12-14"}
+              resources:
+                requests: {cpu: "2", memory: 4Gi}
+                limits: {cpu: "4", memory: 8Gi}
+    status:
+      readyReplicas: 0
+      updatedReplicas: 0
+      lastError:
+        reason: FailedScheduling
+        message: Insufficient memory on all eligible nodes.
+        retryable: false
+      requestsPerHour: [121, 102, 88, 94, 107, 133, 186, 260, 305, 341, 365, 390,
+                        420, 399, 373, 344, 308, 230, 51, 0, 0, 0, 0, 0]
+  - metadata:
+      name: notifications
+      namespace: messaging
+      labels:
+        app.kubernetes.io/name: notifications
+        team: communications
+        release-track: stable
+    spec:
+      replicas: 3
+      template:
+        spec:
+          containers:
+            - name: dispatcher
+              image: registry.example.org/messaging/notifications:6.1.4
+              env:
+                - {name: CHANNELS, value: "email,push"}
+                - {name: BATCH_SIZE, value: "25"}
+              resources:
+                requests: {cpu: 100m, memory: 128Mi}
+                limits: {cpu: 500m, memory: 256Mi}
+    status:
+      readyReplicas: 3
+      updatedReplicas: 3
+      lastError: null
+      requestsPerHour: [52, 40, 36, 31, 45, 53, 82, 108, 127, 165, 186, 204,
+                        217, 190, 179, 162, 148, 177, 218, 202, 175, 133, 93, 76]
+  - metadata:
+      name: reports
+      namespace: analytics
+      labels:
+        app.kubernetes.io/name: reports
+        team: data
+        release-track: stable
+    spec:
+      replicas: 1
+      template:
+        spec:
+          containers:
+            - name: renderer
+              image: registry.example.org/analytics/reports:2.4.6
+              ports:
+                - {name: http, containerPort: 9000}
+              resources:
+                requests: {cpu: 500m, memory: 1Gi}
+                limits: {cpu: "2", memory: 2Gi}
+    status:
+      readyReplicas: 1
+      updatedReplicas: 1
+      lastError: null
+      requestsPerHour: [0, 0, 1, 0, 0, 1, 3, 9, 21, 33, 28, 35,
+                        14, 26, 24, 31, 27, 16, 7, 4, 2, 2, 0, 1]
+  - metadata:
+      name: metrics
+      namespace: observability
+      labels:
+        app.kubernetes.io/name: metrics
+        team: platform
+        release-track: stable
+      annotations:
+        description: Aggregates request counts and service health.
+    spec:
+      replicas: 2
+      template:
+        spec:
+          containers:
+            - name: collector
+              image: registry.example.org/platform/metrics:1.18.0
+              ports:
+                - {name: otlp, containerPort: 4317}
+                - {name: metrics, containerPort: 8888}
+              resources:
+                requests: {cpu: 250m, memory: 512Mi}
+                limits: {cpu: "1", memory: 2Gi}
+    status:
+      readyReplicas: 2
+      updatedReplicas: 2
+      lastError: null
+      requestsPerHour: [720, 720, 720, 720, 720, 720, 720, 720, 720, 720, 720, 720,
+                        720, 720, 720, 720, 720, 720, 720, 720, 720, 720, 720, 720]
+
+# .items[] | .metadata.name
+# .items[] | select(.status.readyReplicas < .spec.replicas) | .metadata
+# .items[] | .spec.template.spec.containers[] | .resources.limits
+# .items[] | .status.requestsPerHour[]
+# [.items[] | {name: .metadata.name, desired: .spec.replicas, ready: .status.readyReplicas}]
