@@ -90,11 +90,12 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.id == m.completionID {
 			m.cancelCompletion = nil
 			m.menu = msg.menu
-			if msg.err != nil {
+			switch {
+			case msg.err != nil:
 				m.hint = "Completion: " + msg.err.Error()
-			} else if msg.menu.notice != "" {
+			case msg.menu.notice != "":
 				m.hint = msg.menu.notice
-			} else if len(msg.menu.items) == 0 && msg.menu.help == "" {
+			case len(msg.menu.items) == 0 && msg.menu.help == "":
 				m.hint = "No matches"
 			}
 		}

@@ -44,7 +44,7 @@ func (s *languageServer) connect() {
 	s.conn, s.reader = client, bufio.NewReader(client)
 	s.done, s.version = done, 0
 	go func() {
-		defer server.Close()
+		defer func() { _ = server.Close() }()
 		status, err := lsp.Run(lsp.Env{
 			Args: []string{"jq-lsp"}, Stdin: server, Stdout: server, Stderr: io.Discard,
 			ReadFile: func(string) ([]byte, error) { return nil, fs.ErrNotExist },
