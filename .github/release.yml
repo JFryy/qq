@@ -1,6 +1,10 @@
 changelog:
   categories:
-    - title: Changes
+    - title: Bug fixes
+      labels: [bug]
+    - title: Features
+      labels: [enhancement]
+    - title: Other changes
       labels: ["*"]
       exclude:
         labels: [dependencies]

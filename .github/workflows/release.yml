@@ -108,9 +108,24 @@ jobs:
           if [ "$PREVIOUS" != v0.0.0 ]; then
             args+=(-f "previous_tag_name=$PREVIOUS")
           fi
-          printf '%s\n\n' "$HIGHLIGHTS" > "$RUNNER_TEMP/release-notes.md"
+          notes="$RUNNER_TEMP/release-notes.md"
+          printf '%s\n\n' "$HIGHLIGHTS" > "$notes"
+          cat >> "$notes" <<EOF
+          \`qq --version\` reports \`qq version $VERSION\`. Install with \`brew install jfryy/tap/qq\`.
+
+          ## Downloads
+
+          | Platform | x86_64 | ARM64 |
+          | --- | --- | --- |
+          | Linux | \`qq-$VERSION-linux-amd64.tar.gz\` | \`qq-$VERSION-linux-arm64.tar.gz\` |
+          | macOS | \`qq-$VERSION-darwin-amd64.tar.gz\` | \`qq-$VERSION-darwin-arm64.tar.gz\` |
+          | Windows | \`qq-$VERSION-windows-amd64.zip\` | \`qq-$VERSION-windows-arm64.zip\` |
+
+          Download \`checksums.txt\` alongside the archive. With GNU coreutils, run \`sha256sum --check --ignore-missing checksums.txt\` to verify it.
+
+          EOF
           gh api --method POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
-            "${args[@]}" --jq .body >> "$RUNNER_TEMP/release-notes.md"
+            "${args[@]}" --jq .body >> "$notes"
 
       - uses: goreleaser/goreleaser-action@v6
         with:
