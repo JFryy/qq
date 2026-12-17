@@ -1,6 +1,7 @@
 package yaml
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -664,5 +665,35 @@ func TestYAMLNonStringKeyCollision(t *testing.T) {
 				t.Errorf("Expected error containing %q, got: %v", tt.errText, err)
 			}
 		})
+	}
+}
+
+func TestYAMLIntegersOutsideInt64AreKeptExact(t *testing.T) {
+	// YAML decodes the first number as uint64, which used to be rounded through float64
+	input := "n: 12345678901234567890\nu: 18446744073709551615\n"
+	var anyDecoded any
+	if err := (&Codec{}).Unmarshal([]byte(input), &anyDecoded); err != nil {
+		t.Fatal(err)
+	}
+	decoded := anyDecoded.(map[string]any)
+	if got := fmt.Sprint(decoded["n"]); got != "12345678901234567890" {
+		t.Errorf("n = %s, want 12345678901234567890", got)
+	}
+	if got := fmt.Sprint(decoded["u"]); got != "18446744073709551615" {
+		t.Errorf("u = %s, want 18446744073709551615", got)
+	}
+
+	// Writing them back must keep them as numbers, not quoted strings
+	out, err := (&Codec{}).Marshal(decoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []string{"12345678901234567890", "18446744073709551615"} {
+		if !strings.Contains(string(out), " "+value+"\n") {
+			t.Errorf("marshaled YAML %q does not contain the number %s", out, value)
+		}
+		if strings.Contains(string(out), `"`+value+`"`) {
+			t.Errorf("marshaled YAML %q quotes the number %s", out, value)
+		}
 	}
 }
