@@ -274,3 +274,65 @@ func TestCSVEmptySingleColumnRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+// A quoted field can hold consecutive newlines, so a blank line inside the
+// output is not necessarily a record of its own.
+func TestCSVMultilineFieldWithBlankLineRoundTrip(t *testing.T) {
+	var c Codec
+	input := []any{map[string]any{"a": "x\n\ny", "b": 1}}
+
+	encoded, err := c.Marshal(input)
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+
+	var decoded any
+	if err := c.Unmarshal(encoded, &decoded); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+
+	rows, ok := decoded.([]any)
+	if !ok || len(rows) != 1 {
+		t.Fatalf("decoded %#v, want one row (encoded as %q)", decoded, encoded)
+	}
+	record := rows[0].(map[string]any)
+	if got := record["a"]; got != "x\n\ny" {
+		t.Errorf("a = %q, want %q", got, "x\n\ny")
+	}
+	if got := record["b"]; got != float64(1) {
+		t.Errorf("b = %v, want 1", got)
+	}
+}
+
+// A single-column record whose value is nil is written as an empty cell, so
+// it must be quoted like any other empty single-field record.
+func TestCSVNullSingleColumnRoundTrip(t *testing.T) {
+	var c Codec
+	input := []any{
+		map[string]any{"a": nil},
+		map[string]any{"a": "x"},
+	}
+
+	encoded, err := c.Marshal(input)
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	if want := "a\n\"\"\nx\n"; string(encoded) != want {
+		t.Fatalf("Marshal() = %q, want %q", encoded, want)
+	}
+
+	var decoded any
+	if err := c.Unmarshal(encoded, &decoded); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+	rows, ok := decoded.([]any)
+	if !ok || len(rows) != 2 {
+		t.Fatalf("decoded %#v, want 2 rows", decoded)
+	}
+	if got := rows[0].(map[string]any)["a"]; got != "" {
+		t.Errorf("row 0: a = %v, want empty string", got)
+	}
+	if got := rows[1].(map[string]any)["a"]; got != "x" {
+		t.Errorf("row 1: a = %v, want x", got)
+	}
+}

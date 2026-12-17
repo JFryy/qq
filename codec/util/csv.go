@@ -1,31 +1,27 @@
 package util
 
-import "bytes"
+import (
+	"bytes"
+	"encoding/csv"
+)
 
-// QuoteEmptySingleFieldLines rewrites every blank line of a delimited output
-// into `""`. A record with a single empty field is written as a blank line,
-// and both encoding/csv and most readers treat a blank line as no record at
-// all, so the row would be dropped on the way back in (#67). `""` is the
-// quoted form of that record and reads back as one empty field. A blank line
-// can only be a record of its own: a newline inside a quoted field follows
-// the opening quote, never column 0.
-func QuoteEmptySingleFieldLines(out []byte, useCRLF bool) []byte {
-	blank := []byte("\n")
-	quoted := []byte("\"\"\n")
-	if useCRLF {
-		blank = []byte("\r\n")
-		quoted = []byte("\"\"\r\n")
-	}
-	var buf bytes.Buffer
-	for i, line := range bytes.SplitAfter(out, blank) {
-		if i > 0 && len(line) == 0 {
-			break
+// WriteRow writes one delimited record to w. encoding/csv writes a record
+// whose only field is empty as a blank line, and both its reader and most
+// other readers skip blank lines, so that record would disappear on the way
+// back in (#67). Write that one case as `""` instead; every other record goes
+// through w unchanged, so newlines inside quoted fields are left alone.
+func WriteRow(w *csv.Writer, buf *bytes.Buffer, row []string) error {
+	if len(row) == 1 && row[0] == "" {
+		w.Flush()
+		if err := w.Error(); err != nil {
+			return err
 		}
-		if bytes.Equal(line, blank) {
-			buf.Write(quoted)
-			continue
+		if w.UseCRLF {
+			_, err := buf.WriteString("\"\"\r\n")
+			return err
 		}
-		buf.Write(line)
+		_, err := buf.WriteString("\"\"\n")
+		return err
 	}
-	return buf.Bytes()
+	return w.Write(row)
 }

@@ -37,7 +37,7 @@ func (c *Codec) Marshal(v any) ([]byte, error) {
 
 	headers := keyorder.Keys(firstElemValue)
 
-	if err := w.Write(headers); err != nil {
+	if err := util.WriteRow(w, &buf, headers); err != nil {
 		return nil, fmt.Errorf("error writing TSV headers: %w", err)
 	}
 
@@ -45,13 +45,13 @@ func (c *Codec) Marshal(v any) ([]byte, error) {
 		recordMap := rv.Index(i).Interface().(map[string]any)
 		row := make([]string, len(headers))
 		for j, header := range headers {
-			if value, ok := recordMap[header]; ok {
+			if value, ok := recordMap[header]; ok && value != nil {
 				row[j] = fmt.Sprintf("%v", value)
 			} else {
 				row[j] = ""
 			}
 		}
-		if err := w.Write(row); err != nil {
+		if err := util.WriteRow(w, &buf, row); err != nil {
 			return nil, fmt.Errorf("error writing TSV record: %w", err)
 		}
 	}
@@ -62,7 +62,7 @@ func (c *Codec) Marshal(v any) ([]byte, error) {
 		return nil, fmt.Errorf("error flushing TSV writer: %w", err)
 	}
 
-	return util.QuoteEmptySingleFieldLines(buf.Bytes(), w.UseCRLF), nil
+	return buf.Bytes(), nil
 }
 
 func (c *Codec) Unmarshal(input []byte, v any) error {
