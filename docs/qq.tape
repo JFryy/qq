@@ -1,51 +1,71 @@
-# Renders docs/demo.gif. Run from the repo root with `make demo`.
-
-Output docs/demo.gif
-
+# Run with make demo. VHS 2 records the terminal and cursor as separate layers.
+Output frames/
 Require bash
+Require qq
 
 Set Shell bash
-Set FontSize 20
-Set Width 1400
-Set Height 820
-Set Padding 28
+Set Width 1920
+Set Height 1080
+Set Padding 32
 Set Margin 16
-Set MarginFill "#1e1e2e"
+Set MarginFill "#1c1c1c"
 Set BorderRadius 10
 Set WindowBar Colorful
-Set Theme "Catppuccin Mocha"
-Set TypingSpeed 40ms
+Set FontFamily "JetBrains Mono"
+Set FontSize 24
+Set LineHeight 1.0
+# Retrobox dark
+Set Theme { "background": "#1c1c1c", "foreground": "#ebdbb2", "cursor": "#fbf1c7", "black": "#1c1c1c", "red": "#cc241d", "green": "#98971a", "yellow": "#d79921", "blue": "#458588", "magenta": "#b16286", "cyan": "#689d6a", "white": "#a89984", "brightBlack": "#928374", "brightRed": "#fb5944", "brightGreen": "#b8bb26", "brightYellow": "#fabd2f", "brightBlue": "#83a598", "brightMagenta": "#d3869b", "brightCyan": "#8ec07c", "brightWhite": "#ebdbb2" }
+Set Framerate 12
+Set TypingSpeed 35ms
 Set CursorBlink false
 
-# Work in a scratch directory so the prompt and paths stay short on screen.
 Hide
-Type "export REPO=$PWD PATH=$PWD/bin:$PATH PS1='\[\e[1;35m\]❯\[\e[0m\] '"
+# Use octal bytes for ❯ so the prompt also works in a C locale.
+Type@15ms "PS1='\[\e[35m\]\342\235\257\[\e[0m\] '; clear"
 Enter
-Type "cd $(mktemp -d) && cp $REPO/docs/demo/deployment.yaml . && cp $REPO/tests/test.tf main.tf && cp $REPO/tests/test.csv sensors.csv && cp $REPO/tests/test.msgpack user.msgpack && clear"
-Enter
-Show
-
-Sleep 500ms
-
-# 1. Interactive mode: the preview re-renders on every keystroke.
-# Fast typing keeps transient invalid queries from flashing on screen.
-Type "qq -I deployment.yaml"
 Sleep 300ms
+# Only screenshots include the window bar and margins in VHS 2.
+Screenshot window.png
+Show
+Sleep 500ms
+Type "qq -I deployments.yaml"
+Sleep 400ms
 Enter
 Sleep 1.5s
-# The editor starts pre-filled with ".".
-Type@120ms "spec"
-Sleep 1.2s
-Type@25ms ".template.spec.containers"
-Sleep 1.5s
-Type@25ms " | map({name, image})"
+
+# Complete a field from the YAML, then a jq function with inline help.
+Tab
+Sleep 700ms
+Down
+Sleep 900ms
+Enter
+Sleep 800ms
+Type " | map(sel"
+Tab
+Sleep 2.8s
+Enter
+Type@30ms ".status.readyReplicas < .spec.replicas"
+Right
+Type ")"
+Sleep 1.8s
+Enter
+Type@25ms "| map({name: .metadata.name, ready: .status.readyReplicas, target: .spec.replicas})"
+Sleep 3s
+
+# Change both the preview and the final output from JSON to CSV.
+Ctrl+o
+Sleep 900ms
+Up@180ms 6
+Sleep 1s
+Enter
 Sleep 2.5s
 Escape
-Sleep 2.5s
+Sleep 2s
+
 Type "clear"
 Enter
 
-# 2. Any format to any format.
 Type "qq '.metadata' deployment.yaml -o toml"
 Sleep 300ms
 Enter
@@ -57,13 +77,10 @@ Sleep 2.5s
 Type "clear"
 Enter
 
-# 3. Full jq on tabular data.
-Type "qq 'map(select(.Temperature > 23)) | map({Location, Temperature})' sensors.csv -o csv"
+Type "qq 'map(select(.Temperature > 23) | {Location, Temperature})' sensors.csv -o csv"
 Sleep 300ms
 Enter
 Sleep 2.5s
-
-# 4. Binary formats become readable.
 Type "cat user.msgpack | qq -i msgpack -o yaml"
 Sleep 300ms
 Enter
@@ -71,7 +88,6 @@ Sleep 2.5s
 Type "clear"
 Enter
 
-# 5. Compose with unix tools via gron.
 Type "qq deployment.yaml -o gron | grep image | qq -i gron -o yaml"
 Sleep 300ms
 Enter
