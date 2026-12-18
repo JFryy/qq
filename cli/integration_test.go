@@ -255,13 +255,15 @@ func TestE2E_DisableAutoConvert(t *testing.T) {
 			wantDefault: `{"section":{"count":1,"status":false}}`,
 			wantNoConv:  `{"section":{"count":"1","status":"F"}}`,
 		},
+		// gron marks strings with quotes, so its values keep their types with
+		// or without the flag.
 		{
 			name:        "Gron",
 			format:      codec.GRON,
 			input:       "json.status = \"F\";\njson.count = 1;\n",
 			query:       ".json",
-			wantDefault: `{"count":1,"status":false}`,
-			wantNoConv:  `{"count":"1","status":"F"}`,
+			wantDefault: `{"count":1,"status":"F"}`,
+			wantNoConv:  `{"count":1,"status":"F"}`,
 		},
 		{
 			name:        "Line",
