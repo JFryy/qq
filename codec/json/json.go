@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"math/big"
 
 	"github.com/JFryy/qq/codec/keyorder"
 	"github.com/goccy/go-json"
@@ -281,6 +282,11 @@ func NormalizeNumbers(value any) (any, error) {
 func normalizeNumber(n json.Number) (any, error) {
 	if i, err := n.Int64(); err == nil && i >= math.MinInt && i <= math.MaxInt {
 		return int(i), nil
+	}
+	// Integer literals outside the int64 range are kept exact instead of
+	// being rounded through float64.
+	if i, ok := new(big.Int).SetString(n.String(), 10); ok {
+		return i, nil
 	}
 	// Values that are not valid integers keep the previous float64 behaviour.
 	return n.Float64()

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
+	"math/big"
 	"time"
 
 	"github.com/JFryy/qq/codec/keyorder"
@@ -271,10 +273,10 @@ func normalizeTypes(val any) (any, error) {
 	case uint32:
 		return int(v), nil
 	case uint64:
-		if v <= 9007199254740992 { // Max safe integer in JSON (2^53)
+		if v <= math.MaxInt64 {
 			return int(v), nil
 		}
-		return float64(v), nil
+		return new(big.Int).SetUint64(v), nil
 	case map[string]any:
 		result := make(map[string]any, len(v))
 		for key, value := range v {
@@ -357,6 +359,8 @@ func marshalIndent(v any) ([]byte, error) {
 			return nil, err
 		}
 		v = node
+	} else {
+		v = bigIntNodes(v)
 	}
 	var buf bytes.Buffer
 	enc := yaml.NewEncoder(&buf)
@@ -365,6 +369,26 @@ func marshalIndent(v any) ([]byte, error) {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+// bigIntNodes replaces *big.Int values with YAML integer scalar nodes, so they
+// are written as numbers and not quoted as strings.
+func bigIntNodes(v any) any {
+	switch val := v.(type) {
+	case *big.Int:
+		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: val.String()}
+	case map[string]any:
+		for key, item := range val {
+			val[key] = bigIntNodes(item)
+		}
+		return val
+	case []any:
+		for i, item := range val {
+			val[i] = bigIntNodes(item)
+		}
+		return val
+	}
+	return v
 }
 
 // orderedNode converts v to a yaml.Node whose mappings list keys in recorded
@@ -401,6 +425,9 @@ func orderedNode(v any) (*yaml.Node, error) {
 			node.Content = append(node.Content, itemNode)
 		}
 		return node, nil
+	case *big.Int:
+		// Without this the encoder would quote the number as a string
+		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: val.String()}, nil
 	}
 	node := &yaml.Node{}
 	if err := node.Encode(v); err != nil {

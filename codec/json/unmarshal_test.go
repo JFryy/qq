@@ -1,6 +1,7 @@
 package json
 
 import (
+	"math/big"
 	"reflect"
 	"testing"
 )
@@ -40,5 +41,34 @@ func TestUnmarshalTypedDestination(t *testing.T) {
 	}
 	if got["n"] != 2 {
 		t.Fatalf("got %v, want 2", got["n"])
+	}
+}
+
+func TestIntegersOutsideInt64AreKeptExact(t *testing.T) {
+	var got any
+	input := `{"over":9223372036854775808,"under":-9223372036854775809,"huge":123456789012345678901234567890}`
+	if err := Unmarshal([]byte(input), &got); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"over", "under", "huge"} {
+		value := got.(map[string]any)[key]
+		if _, ok := value.(*big.Int); !ok {
+			t.Fatalf("%s: got %T (%v), want *big.Int", key, value, value)
+		}
+	}
+	if got.(map[string]any)["over"].(*big.Int).String() != "9223372036854775808" {
+		t.Errorf("over = %v, want 9223372036854775808", got.(map[string]any)["over"])
+	}
+	var c Codec
+	out, err := c.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reencoded any
+	if err := Unmarshal(out, &reencoded); err != nil {
+		t.Fatal(err)
+	}
+	if s := reencoded.(map[string]any)["huge"].(*big.Int); s.String() != "123456789012345678901234567890" {
+		t.Errorf("huge after re-encoding = %v", s)
 	}
 }

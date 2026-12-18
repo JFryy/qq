@@ -64,6 +64,10 @@ func (c Codec) Marshal(v any) ([]byte, error) {
 
 func normalizeIntegerFloats(val any) any {
 	switch v := val.(type) {
+	case *big.Int:
+		// TOML has no integer type wider than int64, so keep the previous float output
+		f, _ := new(big.Float).SetInt(v).Float64()
+		return f
 	case float64:
 		if isWholeFloat(v) {
 			return int64(v)
