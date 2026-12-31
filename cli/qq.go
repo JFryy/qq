@@ -38,6 +38,7 @@ type options struct {
 	inPlace          bool
 	completion       string
 	noAutoConvert    bool
+	frontMatter      string
 }
 
 func CreateRootCmd() *cobra.Command {
@@ -134,11 +135,18 @@ func validateOptions(o options) error {
 		{"in-place", "raw-output", o.inPlace && o.rawOutput},
 		{"in-place", "exit-status", o.inPlace && o.exitStatus},
 		{"interactive", "from-file", o.interactive && o.fromFile != ""},
+		{"front-matter", "stream", o.frontMatter != "" && o.stream},
+		{"front-matter", "slurp", o.frontMatter != "" && o.slurp},
+		{"front-matter", "interactive", o.frontMatter != "" && o.interactive},
+		{"front-matter", "null-input", o.frontMatter != "" && o.nullInput},
 	}
 	for _, c := range conflicts {
 		if c.set {
 			return fmt.Errorf("--%s and --%s flags cannot be used together", c.a, c.b)
 		}
+	}
+	if o.frontMatter != "" && o.frontMatter != "extract" && o.frontMatter != "process" {
+		return fmt.Errorf("--front-matter must be extract or process")
 	}
 	if o.indent < 0 || o.indent > 7 {
 		return fmt.Errorf("--indent must be between 0 and 7")
@@ -305,6 +313,10 @@ func run(args []string, opts options) int {
 			fmt.Printf("Error parsing jq expression: %v\n", err)
 			return 1
 		}
+	}
+
+	if opts.frontMatter != "" {
+		return runFrontMatter(code, env, files, opts, outputCodec, indent)
 	}
 
 	if opts.stream {
